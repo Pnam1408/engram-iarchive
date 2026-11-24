@@ -69,6 +69,9 @@ class VersionCommitCoordinator:
         physical_readiness: PhysicalReadinessChecker,
         *,
         commitment_service: VersionCommitmentService | None = None,
+        object_repository: ObjectRepository | None = None,
+        version_repository: VersionRepository | None = None,
+        delta_repository: VersionDeltaRepository | None = None,
         index_updater: ObjectChunkIndexUpdater | None = None,
         mmr_metadata_service=None,
     ) -> None:
@@ -77,9 +80,9 @@ class VersionCommitCoordinator:
         if not callable(getattr(physical_readiness, "is_ready", None)):
             raise TypeError("physical_readiness must provide is_ready(result)")
         self._db = db
-        self._objects = ObjectRepository(db)
-        self._versions = VersionRepository(db)
-        self._deltas = VersionDeltaRepository(db)
+        self._objects = object_repository or ObjectRepository(db)
+        self._versions = version_repository or VersionRepository(db)
+        self._deltas = delta_repository or VersionDeltaRepository(db)
         self._readiness = physical_readiness
         self._commitments = commitment_service or VersionCommitmentService()
         from engram.metadata.mmr.services import MMRMetadataService
