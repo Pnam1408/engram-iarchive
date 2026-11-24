@@ -18,15 +18,17 @@ from engram.metadata.logical.repositories import (
     ChunkRepository,
     ObjectChunkIndexRepository,
 )
+from engram.application.services import (
+    VersionCommitCoordinator,
+    PhysicalReadinessError,
+    ObjectNotFoundError,
+    VersionHeadConflictError,
+    InvalidVersionBuildResultError,
+)
 from engram.metadata.logical.services import (
     Ed25519VersionSigner,
     VersionBuilder,
     VersionBuildResult,
-    VersionCommitService,
-    ObjectNotFoundError,
-    VersionHeadConflictError,
-    InvalidVersionBuildResultError,
-    PhysicalReadinessError,
     MissingChunkCatalogRecordError,
 )
 
@@ -86,7 +88,7 @@ def build_result(obj, *, parent=None, created_at=20, signer=None):
 def test_commit_first_version_atomically_updates_all_metadata(db):
     obj = create_object(db)
     result = build_result(obj)
-    service = VersionCommitService(db, Ready())
+    service = VersionCommitCoordinator(db, Ready())
 
     committed = service.commit(result, expected_head_sequence=0)
 
@@ -114,13 +116,13 @@ def test_commit_first_version_atomically_updates_all_metadata(db):
 def test_commit_second_version_links_current_head(db):
     obj = create_object(db)
     first = build_result(obj)
-    VersionCommitService(db, Ready()).commit(first, expected_head_sequence=0)
+    VersionCommitCoordinator(db, Ready()).commit(first, expected_head_sequence=0)
 
     updated = ObjectRepository(db).get(obj.object_id)
     parent = VersionRepository(db).get_latest(obj.object_id)
     second = build_result(updated, parent=parent, created_at=30)
 
-    committed = VersionCommitService(db, Ready()).commit(
+    committed = VersionCommitCoordinator(db, Ready()).commit(
         second,
         expected_head_sequence=1,
     )
@@ -145,8 +147,8 @@ def test_commit_rolls_back_all_metadata_when_mmr_staging_fails(db):
         def stage_append(self, **kwargs):
             raise RuntimeError("MMR metadata staging failed")
 
-    service = VersionCommitService(db, Ready(), mmr_metadata_service=BrokenMMR())
-    from engram.metadata.logical.services.version_commit_service import MetadataCommitError
+    service = VersionCommitCoordinator(db, Ready(), mmr_metadata_service=BrokenMMR())
+    from engram.application.services import MetadataCommitError
     with pytest.raises(MetadataCommitError):
         service.commit(result, expected_head_sequence=0)
 
@@ -162,7 +164,7 @@ def test_commit_rolls_back_all_metadata_when_mmr_staging_fails(db):
 def test_commit_rejects_missing_object(db):
     result = build_result(Object("missing", created_at=10, updated_at=10))
     with pytest.raises(ObjectNotFoundError):
-        VersionCommitService(db, Ready()).commit(
+        VersionCommitCoordinator(db, Ready()).commit(
             result,
             expected_head_sequence=0,
         )
@@ -171,11 +173,11 @@ def test_commit_rejects_missing_object(db):
 def test_commit_rejects_stale_expected_head(db):
     obj = create_object(db)
     first = build_result(obj)
-    VersionCommitService(db, Ready()).commit(first, expected_head_sequence=0)
+    VersionCommitCoordinator(db, Ready()).commit(first, expected_head_sequence=0)
 
     stale = build_result(obj)
     with pytest.raises(VersionHeadConflictError):
-        VersionCommitService(db, Ready()).commit(
+        VersionCommitCoordinator(db, Ready()).commit(
             stale,
             expected_head_sequence=0,
         )
@@ -187,7 +189,7 @@ def test_commit_does_not_write_anything_when_physical_data_is_not_ready(db, chec
     result = build_result(obj)
 
     with pytest.raises(PhysicalReadinessError):
-        VersionCommitService(db, checker).commit(
+        VersionCommitCoordinator(db, checker).commit(
             result,
             expected_head_sequence=0,
         )
@@ -207,7 +209,7 @@ def test_commit_rejects_tampered_delta_root(db):
     tampered = VersionBuildResult(tampered_version, result.delta)
 
     with pytest.raises(InvalidVersionBuildResultError):
-        VersionCommitService(db, Ready()).commit(
+        VersionCommitCoordinator(db, Ready()).commit(
             tampered,
             expected_head_sequence=0,
         )
@@ -224,7 +226,7 @@ def test_commit_rejects_invalid_signature(db):
     tampered = VersionBuildResult(tampered_version, result.delta)
 
     with pytest.raises(InvalidVersionBuildResultError):
-        VersionCommitService(db, Ready()).commit(
+        VersionCommitCoordinator(db, Ready()).commit(
             tampered,
             expected_head_sequence=0,
         )
@@ -234,7 +236,7 @@ def test_two_concurrent_commits_for_same_head_only_one_succeeds(db):
     obj = create_object(db)
     result_a = build_result(obj)
     result_b = build_result(obj)
-    service = VersionCommitService(db, Ready())
+    service = VersionCommitCoordinator(db, Ready())
 
     def attempt(result):
         try:
@@ -290,7 +292,7 @@ def test_commit_atomically_updates_object_chunk_index_with_three_other_records(d
         signer=signer,
     )
 
-    committed = VersionCommitService(db, Ready()).commit(
+    committed = VersionCommitCoordinator(db, Ready()).commit(
         result,
         expected_head_sequence=0,
     )
@@ -327,7 +329,7 @@ def test_commit_missing_chunk_catalog_does_not_commit_any_of_four_records(db):
     )
 
     with pytest.raises(MissingChunkCatalogRecordError):
-        VersionCommitService(db, Ready()).commit(
+        VersionCommitCoordinator(db, Ready()).commit(
             result,
             expected_head_sequence=0,
         )
