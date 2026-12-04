@@ -1,0 +1,225 @@
+import base64
+import binascii
+
+from engram.application.models import (
+    PendingVersion,
+    CiphertextStatus,
+    PendingStorageStatus,
+    PendingCommitStatus,
+    StorageSubmission,
+)
+from engram.metadata.database import ColumnFamily, KeyCodec
+from engram.metadata.database.serialization import deserialize
+from engram.metadata.logical.repositories.versions import VersionRepository
+from engram.metadata.logical.repositories.version_deltas import VersionDeltaRepository
+from engram.metadata.repositories import (
+    BaseRepository,
+    CorruptMetadataError,
+    RecordAlreadyExistsError,
+)
+
+
+class PendingVersionRepository(BaseRepository):
+    """Durable PendingVersion records keyed by ObjectID + sequence."""
+
+    _FIELDS = {
+        "version",
+        "delta",
+        "storage_submission",
+        "admitted_at",
+        "ciphertext_status",
+        "storage_status",
+        "commit_status",
+    }
+
+    @staticmethod
+    def _to_dict(pending: PendingVersion) -> dict:
+        return {
+            "version": VersionRepository._to_dict(pending.version),
+            "delta": VersionDeltaRepository._to_dict(pending.delta),
+            "storage_submission": {
+                "version_id": pending.storage_submission.version_id,
+                "encrypted_chunk_root": base64.b64encode(
+                    pending.storage_submission.encrypted_chunk_root
+                ).decode("ascii"),
+                "signature": base64.b64encode(
+                    pending.storage_submission.signature
+                ).decode("ascii"),
+            },
+            "admitted_at": pending.admitted_at,
+            "ciphertext_status": pending.ciphertext_status.value,
+            "storage_status": pending.storage_status.value,
+            "commit_status": pending.commit_status.value,
+        }
+
+    @classmethod
+    def _from_dict(cls, data: dict) -> PendingVersion:
+        cls._require_fields(data, cls._FIELDS, "PendingVersion")
+        submission_data = data["storage_submission"]
+        if not isinstance(submission_data, dict):
+            raise ValueError("storage_submission must be an object")
+        cls._require_fields(
+            submission_data,
+            {"version_id", "encrypted_chunk_root", "signature"},
+            "StorageSubmission",
+        )
+
+        def decode(value, field: str) -> bytes:
+            if not isinstance(value, str):
+                raise ValueError(f"{field} must be a Base64 string")
+            try:
+                return base64.b64decode(value, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise ValueError(f"Invalid Base64 value for {field}") from exc
+
+        return PendingVersion(
+            version=VersionRepository._from_dict(data["version"]),
+            delta=VersionDeltaRepository._from_dict(data["delta"]),
+            storage_submission=StorageSubmission(
+                version_id=submission_data["version_id"],
+                encrypted_chunk_root=decode(
+                    submission_data["encrypted_chunk_root"],
+                    "encrypted_chunk_root",
+                ),
+                signature=decode(submission_data["signature"], "signature"),
+            ),
+            admitted_at=data["admitted_at"],
+            ciphertext_status=CiphertextStatus(data["ciphertext_status"]),
+            storage_status=PendingStorageStatus(data["storage_status"]),
+            commit_status=PendingCommitStatus(data["commit_status"]),
+        )
+
+    def get(self, object_id: str, sequence: int) -> PendingVersion | None:
+        self._require_non_empty_string(object_id, "object_id")
+        self._require_non_negative_int(sequence, "sequence")
+        if sequence == 0:
+            raise ValueError("sequence must be >= 1")
+        key = KeyCodec.pending_version_key(object_id, sequence)
+        try:
+            raw = self.db.get(ColumnFamily.PENDING_VERSIONS, key)
+            if raw is None:
+                return None
+            data = self._require_dict(deserialize(raw), "PendingVersion")
+            return self._decode_record(data, object_id, sequence)
+        except CorruptMetadataError:
+            raise
+        except Exception as exc:
+            raise CorruptMetadataError("Cannot decode stored PendingVersion") from exc
+
+    def get_by_version_id(
+        self,
+        object_id: str,
+        version_id: str,
+    ) -> PendingVersion | None:
+        self._require_non_empty_string(object_id, "object_id")
+        self._require_non_empty_string(version_id, "version_id")
+        prefix = KeyCodec.pending_version_prefix(object_id)
+        for key, raw in self.db.iter_prefix(ColumnFamily.PENDING_VERSIONS, prefix):
+            sequence = self._sequence_from_key(key, prefix)
+            try:
+                data = self._require_dict(deserialize(raw), "PendingVersion")
+                pending = self._decode_record(data, object_id, sequence)
+            except CorruptMetadataError:
+                raise
+            except Exception as exc:
+                raise CorruptMetadataError(
+                    "Cannot decode stored PendingVersion"
+                ) from exc
+            if pending.version.version_id == version_id:
+                return pending
+        return None
+
+    def list_for_object(
+        self,
+        object_id: str,
+        *,
+        start_sequence: int = 1,
+        limit: int | None = None,
+    ) -> tuple[PendingVersion, ...]:
+        self._require_non_empty_string(object_id, "object_id")
+        if (
+            isinstance(start_sequence, bool)
+            or not isinstance(start_sequence, int)
+            or start_sequence < 1
+        ):
+            raise ValueError("start_sequence must be an integer >= 1")
+        if limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or limit < 0
+        ):
+            raise ValueError("limit must be a non-negative integer or None")
+        if limit == 0:
+            return ()
+
+        prefix = KeyCodec.pending_version_prefix(object_id)
+        result = []
+        for key, raw in self.db.iter_prefix(ColumnFamily.PENDING_VERSIONS, prefix):
+            sequence = self._sequence_from_key(key, prefix)
+            if sequence < start_sequence:
+                continue
+            try:
+                data = self._require_dict(deserialize(raw), "PendingVersion")
+                result.append(self._decode_record(data, object_id, sequence))
+            except CorruptMetadataError:
+                raise
+            except Exception as exc:
+                raise CorruptMetadataError(
+                    "Cannot decode stored PendingVersion"
+                ) from exc
+            if limit is not None and len(result) >= limit:
+                break
+        return tuple(result)
+
+    def put(self, pending: PendingVersion, batch) -> None:
+        if not isinstance(pending, PendingVersion):
+            raise TypeError("pending must be a PendingVersion")
+        object_id = pending.version.object_id
+        sequence = pending.version.sequence
+        key = KeyCodec.pending_version_key(object_id, sequence)
+        if self.db.get(ColumnFamily.PENDING_VERSIONS, key) is not None:
+            raise RecordAlreadyExistsError(
+                f"PendingVersion {object_id!r}/{sequence} already exists"
+            )
+        if self.get_by_version_id(object_id, pending.version.version_id) is not None:
+            raise RecordAlreadyExistsError(
+                f"Pending VersionID {pending.version.version_id!r} already exists"
+            )
+        self._put_batch(
+            batch, ColumnFamily.PENDING_VERSIONS, key, self._to_dict(pending)
+        )
+
+    def _decode_record(
+        self,
+        data: dict,
+        object_id: str,
+        sequence: int,
+    ) -> PendingVersion:
+        try:
+            pending = self._from_dict(data)
+            if (
+                pending.version.object_id != object_id
+                or pending.version.sequence != sequence
+            ):
+                raise CorruptMetadataError(
+                    "PendingVersion fields do not match storage key"
+                )
+            return pending
+        except CorruptMetadataError:
+            raise
+        except Exception as exc:
+            raise CorruptMetadataError("Invalid stored PendingVersion") from exc
+
+    @staticmethod
+    def _sequence_from_key(key: bytes, prefix: bytes) -> int:
+        try:
+            if not key.startswith(prefix) or len(key) != len(prefix) + 8:
+                raise CorruptMetadataError("Invalid PendingVersion storage key")
+            sequence, end = KeyCodec.decode_uint64(key, len(prefix))
+            if end != len(key) or sequence < 1:
+                raise CorruptMetadataError("Invalid PendingVersion storage key")
+            return sequence
+        except CorruptMetadataError:
+            raise
+        except Exception as exc:
+            raise CorruptMetadataError(
+                "Cannot decode PendingVersion storage key"
+            ) from exc

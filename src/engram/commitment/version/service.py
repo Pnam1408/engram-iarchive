@@ -1,6 +1,7 @@
 """Application-facing operations for Version and Delta commitments."""
 
 from engram.commitment.common.exceptions import InvalidInputError
+from engram.commitment.common import STORAGE_SUBMISSION, hash_with_domain
 from engram.metadata.logical.models import Version, VersionDelta
 from engram.metadata.logical.models.unsigned_version import UnsignedVersion
 
@@ -23,6 +24,20 @@ class VersionCommitmentService:
 
     def compute_manifest_hash(self, version: Version | UnsignedVersion) -> bytes:
         return self._versions.hash(version)
+
+    def compute_storage_submission_hash(
+        self,
+        version: Version | UnsignedVersion,
+        encrypted_chunk_root: bytes,
+    ) -> bytes:
+        """Bind a logical Version Manifest to the new ciphertext submitted for storage."""
+        if type(encrypted_chunk_root) is not bytes or len(encrypted_chunk_root) != 32:
+            raise ValueError("encrypted_chunk_root must contain exactly 32 bytes")
+        manifest_hash = self.compute_manifest_hash(version)
+        return hash_with_domain(
+            STORAGE_SUBMISSION,
+            manifest_hash + encrypted_chunk_root,
+        )
 
     def verify_manifest_hash(self, version: Version, expected_hash: bytes) -> bool:
         if type(expected_hash) is not bytes or len(expected_hash) != 32:

@@ -10,6 +10,7 @@ from .domains import (
     SNAPSHOT,
     VERSION_MANIFEST,
     VERSION_DELTA,
+    STORAGE_SUBMISSION,
     VERSION_MMR_LEAF,
     VERSION_MMR_NODE,
 )

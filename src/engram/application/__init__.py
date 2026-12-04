@@ -10,6 +10,11 @@ from .models import (
     NewChunk,
     UpdateRequest,
     UpdateStrategyType,
+    StorageSubmission,
+    PendingVersion,
+    CiphertextStatus,
+    PendingStorageStatus,
+    PendingCommitStatus,
 )
 
 __all__ = [
@@ -22,4 +27,9 @@ __all__ = [
     "NewChunk",
     "UpdateRequest",
     "UpdateStrategyType",
+    "StorageSubmission",
+    "PendingVersion",
+    "CiphertextStatus",
+    "PendingStorageStatus",
+    "PendingCommitStatus",
 ]

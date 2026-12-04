@@ -6,6 +6,8 @@ class ColumnFamily(str, Enum):
     OBJECTS = "objects"
     VERSIONS = "versions"
     VERSION_DELTAS = "version_deltas"
+    PENDING_VERSIONS = "pending_versions"
+    OBJECT_PENDING_HEADS = "object_pending_heads"
     CHUNKS = "chunks"
     CHUNK_DEDUP_INDEX = "chunk_dedup_index"
     OBJECT_CHUNK_INDEX = "object_chunk_index"

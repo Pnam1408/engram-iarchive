@@ -217,6 +217,21 @@ class KeyCodec:
     ) -> bytes:
         return cls.version_delta_prefix(object_id) + cls.encode_uint64(sequence)
 
+    # Pending Versions (Application admission state)
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def pending_version_prefix(cls, object_id: str) -> bytes:
+        return cls.encode_string(object_id)
+
+    @classmethod
+    def pending_version_key(cls, object_id: str, sequence: int) -> bytes:
+        return cls.pending_version_prefix(object_id) + cls.encode_uint64(sequence)
+
+    @classmethod
+    def object_pending_head_key(cls, object_id: str) -> bytes:
+        return cls.encode_string(object_id)
+
     # ------------------------------------------------------------------
     # Chunk Catalog
     # ------------------------------------------------------------------
