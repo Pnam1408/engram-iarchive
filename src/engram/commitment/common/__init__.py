@@ -13,6 +13,9 @@ from .domains import (
     STORAGE_SUBMISSION,
     VERSION_MMR_LEAF,
     VERSION_MMR_NODE,
+    ENCRYPTED_CHUNK_SET_LEAF,
+    ENCRYPTED_CHUNK_SET_NODE,
+    ENCRYPTED_CHUNK_SET_ROOT,
 )
 from .encoding import (
     MAX_U32,
