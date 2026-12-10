@@ -13,6 +13,10 @@ from engram.metadata.logical.services.object_chunk_index_updater import (
     ObjectChunkIndexUpdater,
 )
 from engram.metadata.mmr.services import MMRMetadataService
+from engram.metadata.pending.repositories import (
+    PendingVersionRepository,
+    ObjectPendingHeadRepository,
+)
 
 from .config import ApplicationConfig
 from .context import ApplicationContext
@@ -20,6 +24,12 @@ from .services.version_commit import (
     PhysicalReadinessChecker,
     VersionCommitCoordinator,
 )
+from .services.pending_version_admission import VersionAdmissionCoordinator
+from .verification import (
+    StorageSubmissionVerifier,
+    VersionSignatureVerifier,
+)
+from .coordination import ObjectLockManager
 
 
 class ApplicationFactory:
@@ -47,6 +57,9 @@ class ApplicationFactory:
             chunk_repository = ChunkRepository(db)
             index_repository = ObjectChunkIndexRepository(db)
 
+            pending_version_repository = PendingVersionRepository(db)
+            pending_head_repository = ObjectPendingHeadRepository(db)
+
             index_updater = ObjectChunkIndexUpdater(
                 index_repository,
                 chunk_repository,
@@ -58,6 +71,27 @@ class ApplicationFactory:
                 version_repository=version_repository,
             )
 
+            object_lock_manager = ObjectLockManager()
+
+            version_signature_verifier = VersionSignatureVerifier(
+                commitment_service=commitment_service,
+            )
+            storage_submission_verifier = StorageSubmissionVerifier(
+                commitment_service=commitment_service,
+            )
+
+            pending_version_admission = VersionAdmissionCoordinator(
+                db,
+                pending_version_repository=pending_version_repository,
+                pending_head_repository=pending_head_repository,
+                version_repository=version_repository,
+                object_repository=object_repository,
+                commitment_service=commitment_service,
+                version_signature_verifier=version_signature_verifier,
+                storage_submission_verifier=storage_submission_verifier,
+                lock_manager=object_lock_manager,
+            )
+
             version_commit = VersionCommitCoordinator(
                 db,
                 physical_readiness,
@@ -67,10 +101,15 @@ class ApplicationFactory:
                 delta_repository=delta_repository,
                 index_updater=index_updater,
                 mmr_metadata_service=mmr_metadata_service,
+                lock_manager=object_lock_manager,
             )
+
             return ApplicationContext(
                 db=db,
                 version_commit=version_commit,
+                version_signature_verifier=version_signature_verifier,
+                storage_submission_verifier=storage_submission_verifier,
+                version_admission=pending_version_admission,
             )
         except Exception:
             db.close()

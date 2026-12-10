@@ -97,7 +97,7 @@ def test_version_repository_round_trip_and_ordered_listing(db):
         batch.commit()
 
     assert repo.get(object_id, 1) == v1
-    assert repo.get_by_id(object_id, v2.version_id) == v2
+    assert repo.get_by_version_id(object_id, v2.version_id) == v2
     assert repo.list_versions(object_id) == (v1, v2)
     assert repo.list_versions(object_id, start_sequence=2, limit=1) == (v2,)
     assert repo.list_versions(object_id, limit=0) == ()

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from threading import Lock
+from engram.application.coordination import ObjectLockManager
 from typing import Protocol
 
 from engram.metadata.database import MetadataDB
@@ -68,6 +68,7 @@ class VersionCommitCoordinator:
         db: MetadataDB,
         physical_readiness: PhysicalReadinessChecker,
         *,
+        lock_manager: ObjectLockManager,
         commitment_service: VersionCommitmentService | None = None,
         object_repository: ObjectRepository | None = None,
         version_repository: VersionRepository | None = None,
@@ -97,16 +98,8 @@ class VersionCommitCoordinator:
             ObjectChunkIndexRepository(db),
             ChunkRepository(db),
         )
-        self._locks_guard = Lock()
-        self._object_locks: dict[str, Lock] = {}
 
-    def _lock_for(self, object_id: str) -> Lock:
-        with self._locks_guard:
-            lock = self._object_locks.get(object_id)
-            if lock is None:
-                lock = Lock()
-                self._object_locks[object_id] = lock
-            return lock
+        self._lock_manager = lock_manager
 
     def commit(
         self,
@@ -130,7 +123,7 @@ class VersionCommitCoordinator:
         if not isinstance(delta, VersionDelta):
             raise InvalidVersionBuildResultError("result.delta must be a VersionDelta")
 
-        with self._lock_for(version.object_id):
+        with self._lock_manager.lock_for(version.object_id):
             obj = self._objects.get(version.object_id)
             if obj is None:
                 raise ObjectNotFoundError(

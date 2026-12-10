@@ -82,6 +82,12 @@ class VersionRepository(BaseRepository):
         )
 
     def get(self, object_id: str, sequence: int) -> Version | None:
+        self._require_non_empty_string(object_id, "object_id")
+        self._require_non_negative_int(sequence, "sequence")
+
+        if sequence == 0:
+            raise ValueError("sequence must be >= 1")
+
         key = KeyCodec.version_key(object_id, sequence)
         try:
             data = self._get(ColumnFamily.VERSIONS, key)
@@ -93,7 +99,7 @@ class VersionRepository(BaseRepository):
         except Exception as exc:
             raise CorruptMetadataError("Cannot decode stored Version") from exc
 
-    def get_by_id(self, object_id: str, version_id: str) -> Version | None:
+    def get_by_version_id(self, object_id: str, version_id: str) -> Version | None:
         self._require_non_empty_string(object_id, "object_id")
         self._require_non_empty_string(version_id, "version_id")
         prefix = KeyCodec.version_prefix(object_id)
@@ -159,7 +165,7 @@ class VersionRepository(BaseRepository):
             raise RecordAlreadyExistsError(
                 f"Version {version.object_id!r}/{version.sequence} already exists"
             )
-        if self.get_by_id(version.object_id, version.version_id) is not None:
+        if self.get_by_version_id(version.object_id, version.version_id) is not None:
             raise RecordAlreadyExistsError(
                 f"VersionID {version.version_id!r} already exists"
             )
@@ -183,8 +189,8 @@ class VersionRepository(BaseRepository):
             if not key.startswith(prefix) or len(key) != len(prefix) + 8:
                 raise CorruptMetadataError("Invalid Version storage key")
             sequence, end = KeyCodec.decode_uint64(key, len(prefix))
-            if end != len(key):
-                raise CorruptMetadataError("Invalid Version storage key length")
+            if end != len(key) or sequence < 1:
+                raise CorruptMetadataError("Invalid Version storage key")
             return sequence
         except CorruptMetadataError:
             raise

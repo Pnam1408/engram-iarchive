@@ -48,9 +48,7 @@ class ObjectPendingHeadRepository(BaseRepository):
             expected_head, ObjectPendingHead
         ):
             raise TypeError("expected_head must be an ObjectPendingHead or None")
-        if head.object_id != (
-            expected_head.object_id if expected_head else head.object_id
-        ):
+        if expected_head is not None and head.object_id != expected_head.object_id:
             raise ValueError("head and expected_head must refer to the same Object")
 
         actual = self.get(head.object_id)

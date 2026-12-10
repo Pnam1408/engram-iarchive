@@ -1,9 +1,5 @@
 """Application services coordinating logical and physical subsystems."""
 
-from .storage_submission import (
-    StorageSubmissionVerifier,
-    InvalidStorageSubmissionSignatureError,
-)
 from .version_commit import (
     VersionCommitCoordinator,
     VersionCommitError,
@@ -16,8 +12,6 @@ from .version_commit import (
 )
 
 __all__ = [
-    "StorageSubmissionVerifier",
-    "InvalidStorageSubmissionSignatureError",
     "VersionCommitCoordinator",
     "VersionCommitError",
     "ObjectNotFoundError",

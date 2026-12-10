@@ -170,6 +170,8 @@ class PendingVersionRepository(BaseRepository):
         return tuple(result)
 
     def put(self, pending: PendingVersion, batch) -> None:
+        if batch is None:
+            raise TypeError("batch is required")
         if not isinstance(pending, PendingVersion):
             raise TypeError("pending must be a PendingVersion")
         object_id = pending.version.object_id

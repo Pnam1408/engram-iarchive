@@ -2,8 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from engram.application.services.pending_version_admission import (
+    VersionAdmissionCoordinator,
+)
 from engram.metadata.database import MetadataDB
 from .services.version_commit import VersionCommitCoordinator
+from .verification import VersionSignatureVerifier
+from .verification import StorageSubmissionVerifier
 
 
 @dataclass(slots=True)
@@ -12,6 +17,9 @@ class ApplicationContext:
 
     db: MetadataDB
     version_commit: VersionCommitCoordinator
+    version_signature_verifier: VersionSignatureVerifier
+    storage_submission_verifier: StorageSubmissionVerifier
+    version_admission: VersionAdmissionCoordinator
     _closed: bool = field(default=False, init=False, repr=False)
 
     @property
