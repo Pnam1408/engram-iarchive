@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+from engram.application.staging.submission_staging_service import (
+    SubmissionStagingService,
+)
 from engram.commitment.version import VersionCommitmentService
+from engram.infrastructure.staging.local_submission_staging_store import (
+    LocalSubmissionStagingStore,
+)
 from engram.metadata.database import MetadataDB
 from engram.metadata.logical.repositories import (
     ChunkRepository,
@@ -48,6 +54,11 @@ class ApplicationFactory:
 
         db = MetadataDB(config.metadata_path)
         try:
+            staging_store = LocalSubmissionStagingStore(config.submission_staging_path)
+
+            submission_staging = SubmissionStagingService(
+                staging_store,
+            )
             commitment_service = VersionCommitmentService()
 
             # Repositories share the single MetadataDB owned by this context.
@@ -110,6 +121,7 @@ class ApplicationFactory:
                 version_signature_verifier=version_signature_verifier,
                 storage_submission_verifier=storage_submission_verifier,
                 version_admission=pending_version_admission,
+                submission_staging=submission_staging,
             )
         except Exception:
             db.close()

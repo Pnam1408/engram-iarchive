@@ -1,9 +1,10 @@
-"""Coordinate verification and ingestion of encrypted chunks."""
+"""Coordinate verification, staging, and ingestion of encrypted chunks."""
 
 from dataclasses import dataclass
 from typing import Protocol
 
 from engram.application.models.storage_submission import StorageSubmission
+from engram.application.staging import SubmissionStagingService
 from engram.application.verification.chunk_availability_checker import (
     ChunkAvailabilityChecker,
 )
@@ -11,21 +12,15 @@ from engram.application.verification.encrypted_chunk_root_verifier import (
     EncryptedChunkRootVerifier,
 )
 from engram.metadata.logical.models import VersionDelta
-
-
-class EncryptedChunkLike(Protocol):
-    """Minimum chunk attributes required by this service."""
-
-    object_id: str
-    chunk_id: str
+from engram.processing.artifacts import EncryptedChunk
 
 
 class GenerationIngestionPort(Protocol):
-    """Application-facing port for accepting verified encrypted chunks."""
+    """Application-facing port for accepting durably staged chunks."""
 
     def accept_verified_chunks(
         self,
-        chunks: tuple[EncryptedChunkLike, ...],
+        chunks: tuple[EncryptedChunk, ...],
     ) -> None:
         """Accept all chunks atomically or accept none.
 
@@ -55,17 +50,19 @@ class EncryptedChunkIngestionResult:
 
 
 class EncryptedChunkIngestionService:
-    """Verify and forward encrypted chunks to the Generation pipeline."""
+    """Verify, durably stage, and forward encrypted chunks."""
 
     def __init__(
         self,
         root_verifier: EncryptedChunkRootVerifier,
         availability_checker: ChunkAvailabilityChecker,
+        staging_service: SubmissionStagingService,
         generation_manager: GenerationIngestionPort,
     ) -> None:
         for name, dependency in (
             ("root_verifier", root_verifier),
             ("availability_checker", availability_checker),
+            ("staging_service", staging_service),
             ("generation_manager", generation_manager),
         ):
             if dependency is None:
@@ -73,15 +70,16 @@ class EncryptedChunkIngestionService:
 
         self._root_verifier = root_verifier
         self._availability = availability_checker
+        self._staging = staging_service
         self._generation_manager = generation_manager
 
     def ingest(
         self,
         delta: VersionDelta,
-        chunks: tuple[EncryptedChunkLike, ...],
+        chunks: tuple[EncryptedChunk, ...],
         submission: StorageSubmission,
     ) -> EncryptedChunkIngestionResult:
-        """Verify a submission and accept its new encrypted chunks."""
+        """Verify, stage, and forward an encrypted chunk submission."""
 
         if not isinstance(delta, VersionDelta):
             raise TypeError("delta must be a VersionDelta")
@@ -104,19 +102,27 @@ class EncryptedChunkIngestionService:
 
         submitted_chunk_ids = frozenset(chunk.chunk_id for chunk in chunks)
 
-        # Step 2: Check that every ChunkRef is backed either by this
-        # verified submission or by an existing readable placement.
+        # Step 2: Ensure every ChunkRef has an available data source.
         if not self._availability.check(
             delta,
             submitted_chunk_ids,
         ):
             raise ChunkAvailabilityError("One or more ChunkRefs are not available")
 
-        # Step 3: Only after all verification succeeds, forward the
-        # complete submission to the Generation pipeline.
+        # Step 3: Durably stage the verified submission.
         #
-        # An empty submission is valid when every required chunk already
-        # exists in storage (or the Delta has no added chunks).
+        # No chunk is forwarded to the Generation pipeline before
+        # this operation completes successfully.
+        self._staging.stage(
+            delta,
+            submission,
+            chunks,
+        )
+
+        # Step 4: Forward the chunks to the Generation pipeline.
+        #
+        # Empty submissions are valid. All required chunks may already
+        # be available from existing storage.
         if chunks:
             self._generation_manager.accept_verified_chunks(chunks)
 

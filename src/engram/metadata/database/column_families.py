@@ -6,8 +6,6 @@ class ColumnFamily(str, Enum):
     OBJECTS = "objects"
     VERSIONS = "versions"
     VERSION_DELTAS = "version_deltas"
-    PENDING_VERSIONS = "pending_versions"
-    OBJECT_PENDING_HEADS = "object_pending_heads"
     CHUNKS = "chunks"
     CHUNK_DEDUP_INDEX = "chunk_dedup_index"
     OBJECT_CHUNK_INDEX = "object_chunk_index"
@@ -31,9 +29,12 @@ class ColumnFamily(str, Enum):
     STORAGE_RECEIPTS = "storage_receipts"
     STORAGE_RECEIPT_INDEX = "storage_receipt_index"
 
-    # Legacy Physical Metadata - retained during transition
-    GENERATION_CHUNKS = "generation_chunks"
-    SHARDS = "shards"
+    # Pending Admission Metadata
+    PENDING_VERSIONS = "pending_versions"
+    OBJECT_PENDING_HEADS = "object_pending_heads"
+
+    PENDING_CHUNK_SOURCES = "pending_chunk_sources"
+    PENDING_CHUNK_SOURCE_INDEX = "pending_chunk_source_index"
 
     # Shard Commitment Metadata
     GENERATION_SHARD_COMMITMENTS = "generation_shard_commitments"

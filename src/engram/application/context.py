@@ -5,6 +5,9 @@ from dataclasses import dataclass, field
 from engram.application.services.pending_version_admission import (
     VersionAdmissionCoordinator,
 )
+from engram.application.staging.submission_staging_service import (
+    SubmissionStagingService,
+)
 from engram.metadata.database import MetadataDB
 from .services.version_commit import VersionCommitCoordinator
 from .verification import VersionSignatureVerifier
@@ -20,6 +23,8 @@ class ApplicationContext:
     version_signature_verifier: VersionSignatureVerifier
     storage_submission_verifier: StorageSubmissionVerifier
     version_admission: VersionAdmissionCoordinator
+    submission_staging: SubmissionStagingService
+
     _closed: bool = field(default=False, init=False, repr=False)
 
     @property

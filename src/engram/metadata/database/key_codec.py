@@ -233,6 +233,53 @@ class KeyCodec:
         return cls.encode_string(object_id)
 
     # ------------------------------------------------------------------
+    # Pending Chunk Sources
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def pending_chunk_source_prefix(
+        cls,
+        object_id: str,
+        chunk_id: str,
+    ) -> bytes:
+        """Prefix for all pending sources of an Object-scoped Chunk."""
+        return cls.encode_string(object_id) + cls.encode_string(chunk_id)
+
+    @classmethod
+    def pending_chunk_source_key(
+        cls,
+        object_id: str,
+        chunk_id: str,
+        source_version_id: str,
+    ) -> bytes:
+        """Primary key: ObjectID + ChunkID + SourceVersionID."""
+        return cls.pending_chunk_source_prefix(object_id, chunk_id) + cls.encode_string(
+            source_version_id
+        )
+
+    @classmethod
+    def pending_chunk_source_index_prefix(
+        cls,
+        object_id: str,
+        source_version_id: str,
+    ) -> bytes:
+        """Prefix for all chunks staged by a pending source version."""
+        return cls.encode_string(object_id) + cls.encode_string(source_version_id)
+
+    @classmethod
+    def pending_chunk_source_index_key(
+        cls,
+        object_id: str,
+        source_version_id: str,
+        chunk_id: str,
+    ) -> bytes:
+        """Secondary key: ObjectID + SourceVersionID + ChunkID."""
+        return cls.pending_chunk_source_index_prefix(
+            object_id,
+            source_version_id,
+        ) + cls.encode_string(chunk_id)
+
+    # ------------------------------------------------------------------
     # Chunk Catalog
     # ------------------------------------------------------------------
 
