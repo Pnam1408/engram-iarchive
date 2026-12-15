@@ -1,5 +1,6 @@
 import base64
 import binascii
+from dataclasses import replace
 
 from engram.application.models import (
     PendingVersion,
@@ -16,11 +17,21 @@ from engram.metadata.repositories import (
     BaseRepository,
     CorruptMetadataError,
     RecordAlreadyExistsError,
+    RecordNotFoundError,
+    InvalidStateTransitionError,
 )
 
 
+class PendingVersionNotFoundError(RecordNotFoundError):
+    """Raised when the requested PendingVersion does not exist."""
+
+
 class PendingVersionRepository(BaseRepository):
-    """Durable PendingVersion records keyed by ObjectID + sequence."""
+    """Durable PendingVersion records keyed by ObjectID + sequence.
+
+    Candidate data is immutable after admission. Only lifecycle statuses may
+    be changed through update_status(). The caller owns and commits the batch.
+    """
 
     _FIELDS = {
         "version",
@@ -30,6 +41,50 @@ class PendingVersionRepository(BaseRepository):
         "ciphertext_status",
         "storage_status",
         "commit_status",
+    }
+
+    _CIPHERTEXT_TRANSITIONS = {
+        CiphertextStatus.NOT_RECEIVED: frozenset({CiphertextStatus.RECEIVING}),
+        CiphertextStatus.RECEIVING: frozenset(
+            {
+                CiphertextStatus.RECEIVING,
+                CiphertextStatus.VERIFIED,
+                CiphertextStatus.INVALID,
+            }
+        ),
+        CiphertextStatus.VERIFIED: frozenset({CiphertextStatus.VERIFIED}),
+        CiphertextStatus.INVALID: frozenset({CiphertextStatus.INVALID}),
+    }
+
+    _STORAGE_TRANSITIONS = {
+        PendingStorageStatus.NOT_STARTED: frozenset(
+            {PendingStorageStatus.NOT_STARTED, PendingStorageStatus.IN_PROGRESS}
+        ),
+        PendingStorageStatus.IN_PROGRESS: frozenset(
+            {
+                PendingStorageStatus.IN_PROGRESS,
+                PendingStorageStatus.READY,
+                PendingStorageStatus.UNRECOVERABLE,
+            }
+        ),
+        PendingStorageStatus.READY: frozenset({PendingStorageStatus.READY}),
+        PendingStorageStatus.UNRECOVERABLE: frozenset(
+            {PendingStorageStatus.UNRECOVERABLE}
+        ),
+    }
+
+    _COMMIT_TRANSITIONS = {
+        PendingCommitStatus.PENDING: frozenset(
+            {
+                PendingCommitStatus.PENDING,
+                PendingCommitStatus.COMMITTED,
+                PendingCommitStatus.FAILED,
+                PendingCommitStatus.CANCELLED,
+            }
+        ),
+        PendingCommitStatus.COMMITTED: frozenset({PendingCommitStatus.COMMITTED}),
+        PendingCommitStatus.FAILED: frozenset({PendingCommitStatus.FAILED}),
+        PendingCommitStatus.CANCELLED: frozenset({PendingCommitStatus.CANCELLED}),
     }
 
     @staticmethod
@@ -188,6 +243,138 @@ class PendingVersionRepository(BaseRepository):
         self._put_batch(
             batch, ColumnFamily.PENDING_VERSIONS, key, self._to_dict(pending)
         )
+
+    def update_status(
+        self,
+        object_id: str,
+        sequence: int,
+        *,
+        ciphertext_status: CiphertextStatus | None = None,
+        storage_status: PendingStorageStatus | None = None,
+        commit_status: PendingCommitStatus | None = None,
+        batch,
+    ) -> PendingVersion:
+        """Stage a status-only update; the caller must commit ``batch``.
+
+        All supplied statuses are validated together against the current
+        aggregate. Call once per PendingVersion per batch: this repository
+        reads committed DB state and does not inspect uncommitted batch writes.
+        """
+        self._require_non_empty_string(object_id, "object_id")
+        self._require_non_negative_int(sequence, "sequence")
+        if sequence == 0:
+            raise ValueError("sequence must be >= 1")
+        if batch is None:
+            raise TypeError("batch is required")
+
+        self._validate_optional_status(
+            ciphertext_status, CiphertextStatus, "ciphertext_status"
+        )
+        self._validate_optional_status(
+            storage_status, PendingStorageStatus, "storage_status"
+        )
+        self._validate_optional_status(
+            commit_status, PendingCommitStatus, "commit_status"
+        )
+
+        current = self.get(object_id, sequence)
+        if current is None:
+            raise PendingVersionNotFoundError(
+                f"PendingVersion {object_id!r}/{sequence} does not exist"
+            )
+
+        new_ciphertext = (
+            current.ciphertext_status
+            if ciphertext_status is None
+            else ciphertext_status
+        )
+        new_storage = (
+            current.storage_status if storage_status is None else storage_status
+        )
+        new_commit = (
+            current.commit_status if commit_status is None else commit_status
+        )
+
+        self._validate_transition(
+            "ciphertext_status",
+            current.ciphertext_status,
+            new_ciphertext,
+            self._CIPHERTEXT_TRANSITIONS,
+        )
+        self._validate_transition(
+            "storage_status",
+            current.storage_status,
+            new_storage,
+            self._STORAGE_TRANSITIONS,
+        )
+        self._validate_transition(
+            "commit_status",
+            current.commit_status,
+            new_commit,
+            self._COMMIT_TRANSITIONS,
+        )
+        self._validate_cross_state_invariants(
+            new_ciphertext,
+            new_storage,
+            new_commit,
+        )
+
+        updated = replace(
+            current,
+            ciphertext_status=new_ciphertext,
+            storage_status=new_storage,
+            commit_status=new_commit,
+        )
+
+        key = KeyCodec.pending_version_key(object_id, sequence)
+        self._put_batch(
+            batch,
+            ColumnFamily.PENDING_VERSIONS,
+            key,
+            self._to_dict(updated),
+        )
+        return updated
+
+    @staticmethod
+    def _validate_optional_status(value, expected_type, field: str) -> None:
+        if value is not None and not isinstance(value, expected_type):
+            raise TypeError(f"{field} must be {expected_type.__name__} or None")
+
+    @staticmethod
+    def _validate_transition(field, current, target, transitions) -> None:
+        if target not in transitions[current]:
+            raise InvalidStateTransitionError(
+                f"Invalid {field} transition: {current.value!r} -> {target.value!r}"
+            )
+
+    @staticmethod
+    def _validate_cross_state_invariants(ciphertext, storage, commit) -> None:
+        if storage in {
+            PendingStorageStatus.IN_PROGRESS,
+            PendingStorageStatus.READY,
+            PendingStorageStatus.UNRECOVERABLE,
+        } and ciphertext is not CiphertextStatus.VERIFIED:
+            raise InvalidStateTransitionError(
+                "Storage processing requires verified ciphertext"
+            )
+
+        if storage is PendingStorageStatus.READY and ciphertext is not CiphertextStatus.VERIFIED:
+            raise InvalidStateTransitionError(
+                "READY storage requires VERIFIED ciphertext"
+            )
+
+        if commit is PendingCommitStatus.COMMITTED and not (
+            ciphertext is CiphertextStatus.VERIFIED
+            and storage is PendingStorageStatus.READY
+        ):
+            raise InvalidStateTransitionError(
+                "COMMITTED requires VERIFIED ciphertext and READY storage"
+            )
+
+        if storage is PendingStorageStatus.UNRECOVERABLE and commit is PendingCommitStatus.COMMITTED:
+            raise InvalidStateTransitionError(
+                "UNRECOVERABLE storage cannot be committed"
+            )
 
     def _decode_record(
         self,

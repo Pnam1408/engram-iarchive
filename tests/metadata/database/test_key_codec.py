@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 
 from engram.metadata.database.errors import KeyCodecError
@@ -142,3 +144,112 @@ def test_decode_uint64_rejects_incomplete_data():
 def test_decode_bytes_rejects_incomplete_data():
     with pytest.raises(KeyCodecError):
         KeyCodec.decode_bytes(b"\x00\x00")
+
+
+def test_pending_chunk_source_key_uses_expected_components():
+    object_id = "object-1"
+    chunk_id = str(uuid4())
+    version_id = str(uuid4())
+
+    expected = (
+        KeyCodec.encode_string(object_id)
+        + KeyCodec.encode_string(chunk_id)
+        + KeyCodec.encode_string(version_id)
+    )
+
+    assert (
+        KeyCodec.pending_chunk_source_key(
+            object_id,
+            chunk_id,
+            version_id,
+        )
+        == expected
+    )
+
+
+def test_pending_chunk_source_index_key_uses_expected_components():
+    object_id = "object-1"
+    chunk_id = str(uuid4())
+    version_id = str(uuid4())
+
+    expected = (
+        KeyCodec.encode_string(object_id)
+        + KeyCodec.encode_string(version_id)
+        + KeyCodec.encode_string(chunk_id)
+    )
+
+    assert (
+        KeyCodec.pending_chunk_source_index_key(
+            object_id,
+            version_id,
+            chunk_id,
+        )
+        == expected
+    )
+
+
+def test_primary_prefix_matches_all_sources_of_same_chunk():
+    object_id = "object-1"
+    chunk_id = str(uuid4())
+
+    prefix = KeyCodec.pending_chunk_source_prefix(
+        object_id,
+        chunk_id,
+    )
+
+    key_a = KeyCodec.pending_chunk_source_key(
+        object_id,
+        chunk_id,
+        str(uuid4()),
+    )
+
+    key_b = KeyCodec.pending_chunk_source_key(
+        object_id,
+        chunk_id,
+        str(uuid4()),
+    )
+
+    assert key_a.startswith(prefix)
+    assert key_b.startswith(prefix)
+
+
+def test_secondary_prefix_matches_all_chunks_of_same_source():
+    object_id = "object-1"
+    version_id = str(uuid4())
+
+    prefix = KeyCodec.pending_chunk_source_index_prefix(
+        object_id,
+        version_id,
+    )
+
+    key_a = KeyCodec.pending_chunk_source_index_key(
+        object_id,
+        version_id,
+        str(uuid4()),
+    )
+
+    key_b = KeyCodec.pending_chunk_source_index_key(
+        object_id,
+        version_id,
+        str(uuid4()),
+    )
+
+    assert key_a.startswith(prefix)
+    assert key_b.startswith(prefix)
+
+
+def test_prefix_does_not_match_another_object():
+    chunk_id = str(uuid4())
+
+    prefix = KeyCodec.pending_chunk_source_prefix(
+        "object-A",
+        chunk_id,
+    )
+
+    another_key = KeyCodec.pending_chunk_source_key(
+        "object-B",
+        chunk_id,
+        str(uuid4()),
+    )
+
+    assert not another_key.startswith(prefix)

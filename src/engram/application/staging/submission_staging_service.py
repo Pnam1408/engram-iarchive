@@ -367,3 +367,79 @@ class SubmissionStagingService:
         )
 
         return staged
+
+    def read_verified_record(
+        self,
+        object_id: str,
+        version_id: str,
+        chunk_id: str,
+    ) -> bytes | None:
+        """Read one staged record and verify it against its manifest.
+
+        Returns None when the submission or requested chunk does not exist.
+        Raises StagingIntegrityError when staged data is inconsistent.
+        """
+        if not isinstance(object_id, str) or not object_id.strip():
+            raise ValueError("object_id must be a non-empty string")
+
+        if not isinstance(version_id, str) or not version_id.strip():
+            raise ValueError("version_id must be a non-empty string")
+
+        if not isinstance(chunk_id, str) or not chunk_id.strip():
+            raise ValueError("chunk_id must be a non-empty string")
+
+        if not self._store.exists(object_id, version_id):
+            return None
+
+        try:
+            manifest_bytes = self._store.read_manifest(
+                object_id,
+                version_id,
+            )
+            payload = json.loads(manifest_bytes)
+            staged = self._deserialize_manifest(payload)
+
+            if staged.object_id != object_id:
+                raise StagingIntegrityError(
+                    "Staged manifest has an incorrect object_id"
+                )
+
+            if staged.version_id != version_id:
+                raise StagingIntegrityError(
+                    "Staged manifest has an incorrect version_id"
+                )
+
+            staged_record = next(
+                (record for record in staged.records if record.chunk_id == chunk_id),
+                None,
+            )
+
+            if staged_record is None:
+                return None
+
+            record_bytes = self._store.read_record(
+                object_id,
+                version_id,
+                chunk_id,
+            )
+
+            if len(record_bytes) != staged_record.record_length:
+                raise StagingIntegrityError(
+                    f"Staged record length mismatch: {chunk_id}"
+                )
+
+            if hashlib.sha256(record_bytes).digest() != staged_record.record_hash:
+                raise StagingIntegrityError(f"Staged record hash mismatch: {chunk_id}")
+
+            return record_bytes
+
+        except StagingIntegrityError:
+            raise
+        except FileNotFoundError as exc:
+            raise StagingIntegrityError(
+                "Staged submission or record is incomplete"
+            ) from exc
+        except (KeyError, TypeError, ValueError, UnicodeDecodeError) as exc:
+            raise StagingIntegrityError(
+                "Staged submission manifest is malformed"
+            ) from exc

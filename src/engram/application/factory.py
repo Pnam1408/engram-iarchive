@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from engram.application.resolution.pending_chunk_source_resolver import (
+    PendingChunkSourceResolver,
+)
 from engram.application.staging.submission_staging_service import (
     SubmissionStagingService,
 )
@@ -22,6 +25,7 @@ from engram.metadata.mmr.services import MMRMetadataService
 from engram.metadata.pending.repositories import (
     PendingVersionRepository,
     ObjectPendingHeadRepository,
+    PendingChunkSourceRepository,
 )
 
 from .config import ApplicationConfig
@@ -36,6 +40,7 @@ from .verification import (
     VersionSignatureVerifier,
 )
 from .coordination import ObjectLockManager
+from .registry import PendingChunkRegistry
 
 
 class ApplicationFactory:
@@ -70,6 +75,17 @@ class ApplicationFactory:
 
             pending_version_repository = PendingVersionRepository(db)
             pending_head_repository = ObjectPendingHeadRepository(db)
+            pending_chunk_source_repository = PendingChunkSourceRepository(db)
+
+            pending_chunk_registry = PendingChunkRegistry(
+                repository=pending_chunk_source_repository,
+                batch_factory=db.batch,
+            )
+
+            pending_chunk_source_resolver = PendingChunkSourceResolver(
+                registry=pending_chunk_registry,
+                staging_service=submission_staging,
+            )
 
             index_updater = ObjectChunkIndexUpdater(
                 index_repository,
@@ -122,6 +138,8 @@ class ApplicationFactory:
                 storage_submission_verifier=storage_submission_verifier,
                 version_admission=pending_version_admission,
                 submission_staging=submission_staging,
+                pending_chunk_registry=pending_chunk_registry,
+                pending_chunk_source_resolver=pending_chunk_source_resolver,
             )
         except Exception:
             db.close()

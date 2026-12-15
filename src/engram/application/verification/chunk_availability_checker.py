@@ -1,5 +1,6 @@
 """Check whether every ChunkRef is backed by submitted or stored data."""
 
+from engram.application.resolution import PendingChunkSourceResolver
 from engram.metadata.logical.models import VersionDelta
 from engram.metadata.physical.models import GenerationStatus
 from engram.metadata.physical.repositories import GenerationRepository
@@ -14,8 +15,9 @@ class ChunkAvailabilityChecker:
     """Check availability of all chunks referenced by a VersionDelta.
 
     A chunk is considered available when:
-    - it is included in the already-verified current submission; or
-    - at least one valid ChunkPlacement points to a readable Generation.
+    - it is included in the already-verified current submission;
+    - at least one valid ChunkPlacement points to a readable Generation; or
+    - it exists in a verified pending submission staging source.
 
     AVAILABLE and DEGRADED Generations are considered readable.
     """
@@ -31,14 +33,20 @@ class ChunkAvailabilityChecker:
         self,
         chunk_placement_service: ChunkPlacementService,
         generation_repository: GenerationRepository,
+        pending_chunk_source_resolver: PendingChunkSourceResolver,
     ) -> None:
         if chunk_placement_service is None:
             raise TypeError("chunk_placement_service is required")
+
         if generation_repository is None:
             raise TypeError("generation_repository is required")
 
+        if not callable(getattr(pending_chunk_source_resolver, "is_available", None)):
+            raise TypeError("pending_chunk_source_resolver must provide is_available()")
+
         self._placements = chunk_placement_service
         self._generations = generation_repository
+        self._pending_sources = pending_chunk_source_resolver
 
     def check(
         self,
@@ -50,7 +58,8 @@ class ChunkAvailabilityChecker:
         submitted_chunk_ids must come from a submission whose encrypted
         chunk commitment has already been verified.
 
-        Metadata integrity errors are intentionally allowed to propagate.
+        Metadata and staging integrity errors are intentionally allowed
+        to propagate.
         """
         if not isinstance(delta, VersionDelta):
             raise TypeError("delta must be a VersionDelta")
@@ -65,14 +74,22 @@ class ChunkAvailabilityChecker:
             return False
 
         for chunk_id in required_chunk_ids:
+            # Source 1: the current, already-verified submission.
             if chunk_id in submitted_chunk_ids:
                 continue
 
-            if not self._is_stored_chunk_available(
+            # Source 2: an existing physical Generation.
+            if self._is_stored_chunk_available(delta.object_id, chunk_id):
+                continue
+
+            # Source 3: an earlier pending submission.
+            if self._pending_sources.is_available(
                 delta.object_id,
                 chunk_id,
             ):
-                return False
+                continue
+
+            return False
 
         return True
 

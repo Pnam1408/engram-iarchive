@@ -1,7 +1,6 @@
 """Application-layer orchestration and composition root."""
 
 from .config import ApplicationConfig
-from .context import ApplicationContext
 from .factory import ApplicationFactory
 from .contracts import KeyProvider
 from .models import (
@@ -19,7 +18,6 @@ from .models import (
 
 __all__ = [
     "ApplicationConfig",
-    "ApplicationContext",
     "ApplicationFactory",
     "KeyProvider",
     "EncryptionKey",

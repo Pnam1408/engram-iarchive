@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from engram.application.models.storage_submission import StorageSubmission
+from engram.application.registry import PendingChunkRegistry
 from engram.application.staging import SubmissionStagingService
 from engram.application.verification.chunk_availability_checker import (
     ChunkAvailabilityChecker,
@@ -22,11 +23,7 @@ class GenerationIngestionPort(Protocol):
         self,
         chunks: tuple[EncryptedChunk, ...],
     ) -> None:
-        """Accept all chunks atomically or accept none.
-
-        Implementations may distribute chunks across multiple Generations.
-        This operation does not imply that physical storage is complete.
-        """
+        """Accept all chunks atomically or accept none."""
         ...
 
 
@@ -50,19 +47,21 @@ class EncryptedChunkIngestionResult:
 
 
 class EncryptedChunkIngestionService:
-    """Verify, durably stage, and forward encrypted chunks."""
+    """Verify, durably stage, register, and forward encrypted chunks."""
 
     def __init__(
         self,
         root_verifier: EncryptedChunkRootVerifier,
         availability_checker: ChunkAvailabilityChecker,
         staging_service: SubmissionStagingService,
+        pending_chunk_registry: PendingChunkRegistry,
         generation_manager: GenerationIngestionPort,
     ) -> None:
         for name, dependency in (
             ("root_verifier", root_verifier),
             ("availability_checker", availability_checker),
             ("staging_service", staging_service),
+            ("pending_chunk_registry", pending_chunk_registry),
             ("generation_manager", generation_manager),
         ):
             if dependency is None:
@@ -71,6 +70,7 @@ class EncryptedChunkIngestionService:
         self._root_verifier = root_verifier
         self._availability = availability_checker
         self._staging = staging_service
+        self._pending_chunks = pending_chunk_registry
         self._generation_manager = generation_manager
 
     def ingest(
@@ -79,7 +79,7 @@ class EncryptedChunkIngestionService:
         chunks: tuple[EncryptedChunk, ...],
         submission: StorageSubmission,
     ) -> EncryptedChunkIngestionResult:
-        """Verify, stage, and forward an encrypted chunk submission."""
+        """Verify, stage, register, and forward an encrypted submission."""
 
         if not isinstance(delta, VersionDelta):
             raise TypeError("delta must be a VersionDelta")
@@ -90,7 +90,7 @@ class EncryptedChunkIngestionService:
         if not isinstance(chunks, tuple):
             raise TypeError("chunks must be a tuple")
 
-        # Step 1: Verify the actual uploaded data against the signed root.
+        # Step 1: Verify the uploaded data against the signed root.
         if not self._root_verifier.verify(
             delta,
             chunks,
@@ -102,7 +102,7 @@ class EncryptedChunkIngestionService:
 
         submitted_chunk_ids = frozenset(chunk.chunk_id for chunk in chunks)
 
-        # Step 2: Ensure every ChunkRef has an available data source.
+        # Step 2: Check that every required ChunkRef has an available source.
         if not self._availability.check(
             delta,
             submitted_chunk_ids,
@@ -110,19 +110,23 @@ class EncryptedChunkIngestionService:
             raise ChunkAvailabilityError("One or more ChunkRefs are not available")
 
         # Step 3: Durably stage the verified submission.
-        #
-        # No chunk is forwarded to the Generation pipeline before
-        # this operation completes successfully.
         self._staging.stage(
             delta,
             submission,
             chunks,
         )
 
-        # Step 4: Forward the chunks to the Generation pipeline.
-        #
-        # Empty submissions are valid. All required chunks may already
-        # be available from existing storage.
+        # Step 4: Register only chunks actually included in this submission.
+        # The staging operation must complete before these sources become
+        # discoverable through PendingChunkSourceResolver.
+        self._pending_chunks.register_submission(
+            object_id=delta.object_id,
+            source_version_id=delta.version_id,
+            chunk_ids=submitted_chunk_ids,
+        )
+
+        # Step 5: Forward chunks to the Generation pipeline.
+        # Physical storage readiness is handled separately.
         if chunks:
             self._generation_manager.accept_verified_chunks(chunks)
 

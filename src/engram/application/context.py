@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from engram.application.resolution.pending_chunk_source_resolver import (
+    PendingChunkSourceResolver,
+)
 from engram.application.services.pending_version_admission import (
     VersionAdmissionCoordinator,
 )
@@ -12,6 +15,7 @@ from engram.metadata.database import MetadataDB
 from .services.version_commit import VersionCommitCoordinator
 from .verification import VersionSignatureVerifier
 from .verification import StorageSubmissionVerifier
+from .registry import PendingChunkRegistry
 
 
 @dataclass(slots=True)
@@ -24,6 +28,8 @@ class ApplicationContext:
     storage_submission_verifier: StorageSubmissionVerifier
     version_admission: VersionAdmissionCoordinator
     submission_staging: SubmissionStagingService
+    pending_chunk_registry: PendingChunkRegistry
+    pending_chunk_source_resolver: PendingChunkSourceResolver
 
     _closed: bool = field(default=False, init=False, repr=False)
 

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from engram.application import ApplicationConfig, ApplicationContext, ApplicationFactory
+from engram.application import ApplicationConfig, ApplicationFactory
 from engram.metadata.database import MetadataDB
+from engram.application.context import ApplicationContext
 
 
 class Ready:

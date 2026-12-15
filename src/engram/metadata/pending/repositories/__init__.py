@@ -1,9 +1,10 @@
-from .pending_versions import PendingVersionRepository
+from .pending_versions import PendingVersionRepository, PendingVersionNotFoundError
 from .object_pending_heads import ObjectPendingHeadRepository
 from .pending_chunk_sources import PendingChunkSourceRepository
 
 __all__ = [
     "PendingVersionRepository",
+    "PendingVersionNotFoundError",
     "ObjectPendingHeadRepository",
     "PendingChunkSourceRepository",
 ]

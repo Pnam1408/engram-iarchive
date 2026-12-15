@@ -3,6 +3,8 @@ from .errors import (
     RepositoryError,
     RecordAlreadyExistsError,
     CorruptMetadataError,
+    RecordNotFoundError,
+    InvalidStateTransitionError,
 )
 
 __all__ = [
@@ -10,4 +12,6 @@ __all__ = [
     "RepositoryError",
     "RecordAlreadyExistsError",
     "CorruptMetadataError",
+    "RecordNotFoundError",
+    "InvalidStateTransitionError",
 ]

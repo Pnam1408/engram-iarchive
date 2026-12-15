@@ -1,7 +1,9 @@
-from engram.metadata.database import ColumnFamily, KeyCodec
-from engram.metadata.database.serialization import deserialize
-from engram.metadata.pending.models import PendingChunkSource
-from engram.metadata.repositories import (
+from ...database import ColumnFamily, KeyCodec
+from ...database.serialization import deserialize
+from ..models import PendingChunkSource
+from ..models._validation import validate_uuid4
+
+from ...repositories import (
     BaseRepository,
     CorruptMetadataError,
     RecordAlreadyExistsError,
@@ -135,6 +137,7 @@ class PendingChunkSourceRepository(BaseRepository):
         chunk_id: str,
     ) -> tuple[PendingChunkSource, ...]:
         self._require_non_empty_string(object_id, "object_id")
+        validate_uuid4(chunk_id, "chunk_id")
         source_prefix = KeyCodec.pending_chunk_source_prefix(
             object_id,
             chunk_id,
@@ -182,6 +185,7 @@ class PendingChunkSourceRepository(BaseRepository):
         source_version_id: str,
     ) -> tuple[PendingChunkSource, ...]:
         self._require_non_empty_string(object_id, "object_id")
+        validate_uuid4(source_version_id, "source_version_id")
         self._require_non_empty_string(
             source_version_id,
             "source_version_id",
@@ -334,6 +338,8 @@ class PendingChunkSourceRepository(BaseRepository):
         batch,
     ) -> None:
         self._require_non_empty_string(object_id, "object_id")
+        validate_uuid4(chunk_id, "chunk_id")
+        validate_uuid4(source_version_id, "source_version_id")
         if batch is None:
             raise TypeError("batch is required")
 
@@ -395,6 +401,8 @@ class PendingChunkSourceRepository(BaseRepository):
         source_version_id: str,
         batch,
     ) -> None:
+        self._require_non_empty_string(object_id, "object_id")
+        validate_uuid4(source_version_id, "source_version_id")
         if batch is None:
             raise TypeError("batch is required")
 
