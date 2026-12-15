@@ -65,10 +65,16 @@ def generation_repository():
 
 
 @pytest.fixture
-def checker(placement_service, generation_repository):
+def pending_chunk_source_resolver():
+    return Mock()
+
+
+@pytest.fixture
+def checker(placement_service, generation_repository, pending_chunk_source_resolver):
     return ChunkAvailabilityChecker(
         chunk_placement_service=placement_service,
         generation_repository=generation_repository,
+        pending_chunk_source_resolver=pending_chunk_source_resolver,
     )
 
 
@@ -76,6 +82,7 @@ def test_all_chunks_in_submission_are_available(
     checker,
     placement_service,
     generation_repository,
+    pending_chunk_source_resolver,
 ):
     chunk = make_chunk_ref()
     delta = make_delta(chunk)
@@ -88,12 +95,14 @@ def test_all_chunks_in_submission_are_available(
     assert result is True
     placement_service.list_for_chunk.assert_not_called()
     generation_repository.get.assert_not_called()
+    pending_chunk_source_resolver.is_available.assert_not_called()
 
 
 def test_available_generation_satisfies_chunk_reference(
     checker,
     placement_service,
     generation_repository,
+    pending_chunk_source_resolver,
 ):
     chunk = make_chunk_ref()
     delta = make_delta(chunk)
@@ -112,12 +121,14 @@ def test_available_generation_satisfies_chunk_reference(
     )
     placement_service.validate.assert_called_once_with(placement.placement_id)
     generation_repository.get.assert_called_once_with(placement.generation_id)
+    pending_chunk_source_resolver.is_available.assert_not_called()
 
 
 def test_degraded_generation_satisfies_chunk_reference(
     checker,
     placement_service,
     generation_repository,
+    pending_chunk_source_resolver,
 ):
     chunk = make_chunk_ref()
     delta = make_delta(chunk)
@@ -127,12 +138,11 @@ def test_degraded_generation_satisfies_chunk_reference(
     generation_repository.get.return_value = make_generation(GenerationStatus.DEGRADED)
 
     assert checker.check(delta, frozenset()) is True
+    pending_chunk_source_resolver.is_available.assert_not_called()
 
 
 def test_lost_generation_does_not_satisfy_chunk_reference(
-    checker,
-    placement_service,
-    generation_repository,
+    checker, placement_service, generation_repository, pending_chunk_source_resolver
 ):
     chunk = make_chunk_ref()
     delta = make_delta(chunk)
@@ -140,6 +150,7 @@ def test_lost_generation_does_not_satisfy_chunk_reference(
     placement = make_placement()
     placement_service.list_for_chunk.return_value = (placement,)
     generation_repository.get.return_value = make_generation(GenerationStatus.LOST)
+    pending_chunk_source_resolver.is_available.return_value = False
 
     assert checker.check(delta, frozenset()) is False
 
@@ -147,19 +158,19 @@ def test_lost_generation_does_not_satisfy_chunk_reference(
 def test_missing_placement_does_not_satisfy_chunk_reference(
     checker,
     placement_service,
+    pending_chunk_source_resolver,
 ):
     chunk = make_chunk_ref()
     delta = make_delta(chunk)
 
     placement_service.list_for_chunk.return_value = ()
+    pending_chunk_source_resolver.is_available.return_value = False
 
     assert checker.check(delta, frozenset()) is False
 
 
 def test_one_available_generation_is_enough_when_multiple_placements_exist(
-    checker,
-    placement_service,
-    generation_repository,
+    checker, placement_service, generation_repository, pending_chunk_source_resolver
 ):
     chunk = make_chunk_ref()
     delta = make_delta(chunk)
@@ -182,11 +193,11 @@ def test_one_available_generation_is_enough_when_multiple_placements_exist(
     assert placement_service.validate.call_count == 2
     assert generation_repository.get.call_count == 2
 
+    pending_chunk_source_resolver.is_available.assert_not_called()
+
 
 def test_all_chunk_refs_must_be_available(
-    checker,
-    placement_service,
-    generation_repository,
+    checker, placement_service, generation_repository, pending_chunk_source_resolver
 ):
     first = make_chunk_ref()
     second = make_chunk_ref(
@@ -203,6 +214,7 @@ def test_all_chunk_refs_must_be_available(
 
     placement_service.list_for_chunk.side_effect = find_placements
     generation_repository.get.return_value = make_generation(GenerationStatus.AVAILABLE)
+    pending_chunk_source_resolver.is_available.return_value = False
 
     assert checker.check(delta, frozenset()) is False
 

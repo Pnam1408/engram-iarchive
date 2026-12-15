@@ -140,6 +140,8 @@ class ApplicationFactory:
                 submission_staging=submission_staging,
                 pending_chunk_registry=pending_chunk_registry,
                 pending_chunk_source_resolver=pending_chunk_source_resolver,
+                pending_version_repository=pending_version_repository,
+                object_lock_manager=object_lock_manager,
             )
         except Exception:
             db.close()

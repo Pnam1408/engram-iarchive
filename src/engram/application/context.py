@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from engram.application.coordination import ObjectLockManager
 from engram.application.resolution.pending_chunk_source_resolver import (
     PendingChunkSourceResolver,
 )
@@ -12,6 +13,7 @@ from engram.application.staging.submission_staging_service import (
     SubmissionStagingService,
 )
 from engram.metadata.database import MetadataDB
+from engram.metadata.pending.repositories import PendingVersionRepository
 from .services.version_commit import VersionCommitCoordinator
 from .verification import VersionSignatureVerifier
 from .verification import StorageSubmissionVerifier
@@ -30,6 +32,8 @@ class ApplicationContext:
     submission_staging: SubmissionStagingService
     pending_chunk_registry: PendingChunkRegistry
     pending_chunk_source_resolver: PendingChunkSourceResolver
+    pending_version_repository: PendingVersionRepository
+    object_lock_manager: ObjectLockManager
 
     _closed: bool = field(default=False, init=False, repr=False)
 

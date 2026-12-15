@@ -21,3 +21,27 @@ __all__ = [
     "MetadataCommitError",
     "PhysicalReadinessChecker",
 ]
+
+from .encrypted_chunk_ingestion import (
+    EncryptedChunkIngestionService,
+    EncryptedChunkIngestionResult,
+    EncryptedChunkIngestionError,
+    PendingVersionNotAdmissibleError,
+    PendingSubmissionMismatchError,
+    InvalidEncryptedChunkSubmissionError,
+    ChunkAvailabilityError,
+    GenerationIngestionError,
+    GenerationIngestionPort,
+)
+
+__all__ += [
+    "EncryptedChunkIngestionService",
+    "EncryptedChunkIngestionResult",
+    "EncryptedChunkIngestionError",
+    "PendingVersionNotAdmissibleError",
+    "PendingSubmissionMismatchError",
+    "InvalidEncryptedChunkSubmissionError",
+    "ChunkAvailabilityError",
+    "GenerationIngestionError",
+    "GenerationIngestionPort",
+]
