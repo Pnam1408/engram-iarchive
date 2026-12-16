@@ -28,6 +28,12 @@ from .models import (
     BufferSnapshot,
     GenerationBufferState,
 )
+from .factory import (
+    GenerationBufferFactory,
+    GenerationBufferFactoryError,
+    InvalidGenerationBufferIdError,
+    IncompleteGenerationBufferError,
+)
 
 __all__ = [
     "GenerationBufferError",
@@ -50,4 +56,8 @@ __all__ = [
     "JournalScanResult",
     "JournalTailNeedsRecoveryError",
     "LocalGenerationJournal",
+    "GenerationBufferFactory",
+    "GenerationBufferFactoryError",
+    "InvalidGenerationBufferIdError",
+    "IncompleteGenerationBufferError",
 ]

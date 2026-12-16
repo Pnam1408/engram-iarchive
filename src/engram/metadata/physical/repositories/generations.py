@@ -72,12 +72,35 @@ class GenerationRepository(BaseRepository):
 
     def exists(self, generation_id: str) -> bool:
         self._require_non_empty_string(generation_id, "generation_id")
-        return (
-            self.db.get(
-                ColumnFamily.GENERATIONS,
-                KeyCodec.generation_key(generation_id),
-            )
-            is not None
+        return self.db.get(
+            ColumnFamily.GENERATIONS,
+            KeyCodec.generation_key(generation_id),
+        ) is not None
+
+    def list_all(self) -> tuple[Generation, ...]:
+        """List every Generation; empty prefix intentionally scans this CF only."""
+        generations = []
+        for key, raw in self.db.iter_prefix(ColumnFamily.GENERATIONS, b""):
+            try:
+                generation_id, end = KeyCodec.decode_string(key, 0)
+                if end != len(key):
+                    raise CorruptMetadataError(
+                        "Invalid Generation storage key: trailing bytes"
+                    )
+                generations.append(self._decode(raw, generation_id))
+            except CorruptMetadataError:
+                raise
+            except Exception as exc:
+                raise CorruptMetadataError(
+                    "Cannot decode Generation storage key"
+                ) from exc
+        return tuple(generations)
+
+    def list_open(self) -> tuple[Generation, ...]:
+        return tuple(
+            generation
+            for generation in self.list_all()
+            if generation.status is GenerationStatus.OPEN
         )
 
     def put(self, generation: Generation, batch) -> None:
