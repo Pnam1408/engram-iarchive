@@ -9,6 +9,7 @@ from typing import Callable, Iterable, Protocol
 from engram.application.generation.ports import GenerationBufferPort
 from engram.metadata.database import MetadataDB
 from engram.metadata.physical.models import Generation, GenerationStatus
+from engram.processing.artifacts import GenerationPayload
 
 
 class GenerationCoordinatorError(RuntimeError):
@@ -281,6 +282,64 @@ class GenerationCoordinator:
             self._active = None
             self._state = CoordinatorState.SEAL_PENDING
             return snapshot
+
+    def get_sealed_buffer_snapshot(self, generation_id: str):
+        """Read a sealed Buffer snapshot for an already-SEALED Generation.
+
+        This supports recovery when metadata sealing committed but the process
+        stopped before the caller completed its in-memory coordinator state.
+        """
+        with self._lock:
+            self._require_initialized()
+            generation = self._generations.get(generation_id)
+            if generation is None or generation.status is not GenerationStatus.SEALED:
+                raise GenerationInvariantError(
+                    "A sealed Buffer snapshot can only be read for a SEALED Generation"
+                )
+            if not self._buffers.exists(generation_id):
+                raise GenerationBufferMissingError(
+                    f"SEALED Generation {generation_id} has no local Buffer"
+                )
+            buffer = self._buffers.open(generation_id)
+            if buffer.state.value != "SEALED":
+                raise GenerationBufferUnavailableError(
+                    "Metadata is SEALED but its local Buffer is not SEALED"
+                )
+            return buffer.get_snapshot()
+
+    def read_sealed_buffer_payload(self, generation_id: str) -> GenerationPayload:
+        """Read the immutable payload for a sealed or encoding Generation.
+
+        The Buffer remains owned by the Coordinator/Factory; callers receive
+        only the validated processing artifact. This also supports retry after
+        a crash that left lifecycle metadata in ENCODING.
+        """
+        with self._lock:
+            self._require_initialized()
+            generation = self._generations.get(generation_id)
+            if generation is None or generation.status not in {
+                GenerationStatus.SEALED,
+                GenerationStatus.ENCODING,
+                GenerationStatus.ENCODED,
+            }:
+                raise GenerationInvariantError(
+                    "Payload can only be read after the Generation is sealed"
+                )
+            if not self._buffers.exists(generation_id):
+                raise GenerationBufferMissingError(
+                    f"Generation {generation_id} has no local Buffer"
+                )
+            buffer = self._buffers.open(generation_id)
+            if buffer.state.value != "SEALED":
+                raise GenerationBufferUnavailableError(
+                    "Generation metadata is sealed but its Buffer is not SEALED"
+                )
+            payload = buffer.read_payload()
+            if not isinstance(payload, GenerationPayload):
+                raise GenerationBufferUnavailableError(
+                    "Buffer returned an invalid GenerationPayload artifact"
+                )
+            return payload
 
     def complete_seal(self, generation_id: str) -> None:
         """Called by GenerationManager after Generation metadata is durably SEALED."""

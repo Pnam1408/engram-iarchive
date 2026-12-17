@@ -113,6 +113,35 @@ class ChunkPlacementRepository(BaseRepository):
         placements.sort(key=lambda item: item.placement_id)
         return tuple(placements)
 
+    def get_for_chunk_in_generation(
+        self,
+        object_id: str,
+        chunk_id: str,
+        generation_id: str,
+    ) -> ChunkPlacement | None:
+        """Return the unique Placement for an Object/Chunk in one Generation.
+
+        The existing secondary index is keyed by (object_id, chunk_id), so
+        this method reuses it and filters by generation_id. A duplicate match
+        is persisted metadata corruption because the logical identity must be
+        unique within a Generation.
+        """
+        self._require_non_empty_string(object_id, "object_id")
+        validate_uuid(chunk_id, "chunk_id")
+        validate_uuid(generation_id, "generation_id")
+
+        matches = tuple(
+            placement
+            for placement in self.list_for_chunk(object_id, chunk_id)
+            if placement.generation_id == generation_id
+        )
+        if len(matches) > 1:
+            raise CorruptMetadataError(
+                "Multiple ChunkPlacements exist for the same "
+                "Object/Chunk in one Generation"
+            )
+        return matches[0] if matches else None
+
     def put(self, placement: ChunkPlacement, batch) -> None:
         if not isinstance(placement, ChunkPlacement):
             raise TypeError("placement must be a ChunkPlacement")

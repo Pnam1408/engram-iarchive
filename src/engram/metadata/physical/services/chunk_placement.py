@@ -99,10 +99,12 @@ class ChunkPlacementService:
                 f"ChunkPlacement {placement.placement_id!r} already exists"
             )
 
-        existing_for_chunk = self._placements.list_for_chunk(
-            placement.object_id, placement.chunk_id
+        existing = self._placements.get_for_chunk_in_generation(
+            placement.object_id,
+            placement.chunk_id,
+            generation_id,
         )
-        if any(item.generation_id == generation_id for item in existing_for_chunk):
+        if existing is not None:
             raise ChunkPlacementAlreadyRegisteredError(
                 "A ChunkPlacement for this Object/Chunk already exists in the Generation"
             )
@@ -119,6 +121,19 @@ class ChunkPlacementService:
         self, object_id: str, chunk_id: str
     ) -> tuple[ChunkPlacement, ...]:
         return self._placements.list_for_chunk(object_id, chunk_id)
+
+    def get_for_chunk_in_generation(
+        self,
+        object_id: str,
+        chunk_id: str,
+        generation_id: str,
+    ) -> ChunkPlacement | None:
+        """Return the unique Placement for an Object/Chunk in a Generation."""
+        return self._placements.get_for_chunk_in_generation(
+            object_id,
+            chunk_id,
+            generation_id,
+        )
 
     def validate(self, placement_id: str) -> bool:
         """Validate one stored Placement against its persisted Manifest Entry."""
@@ -148,13 +163,12 @@ class ChunkPlacementService:
                 "ChunkPlacement does not match its Manifest Entry"
             ) from exc
 
-        same_chunk = self._placements.list_for_chunk(
-            placement.object_id, placement.chunk_id
+        in_generation = self._placements.get_for_chunk_in_generation(
+            placement.object_id,
+            placement.chunk_id,
+            placement.generation_id,
         )
-        in_generation = tuple(
-            item for item in same_chunk if item.generation_id == placement.generation_id
-        )
-        if len(in_generation) != 1 or in_generation[0].placement_id != placement_id:
+        if in_generation is None or in_generation.placement_id != placement_id:
             raise ChunkPlacementIntegrityError(
                 "Object/Chunk has duplicate or inconsistent Placements in the Generation"
             )
@@ -187,16 +201,17 @@ class ChunkPlacementService:
                 )
             seen_chunks.add(key)
 
-            placements = self._placements.list_for_chunk(*key)
-            matching = tuple(
-                item for item in placements if item.generation_id == generation_id
+            matching = self._placements.get_for_chunk_in_generation(
+                entry.object_id,
+                entry.chunk_id,
+                generation_id,
             )
-            if len(matching) != 1:
+            if matching is None:
                 raise ChunkPlacementIntegrityError(
                     "Every Manifest Entry must have exactly one ChunkPlacement"
                 )
             try:
-                self._require_placement_matches_entry(matching[0], entry)
+                self._require_placement_matches_entry(matching, entry)
             except ChunkPlacementPreconditionError as exc:
                 raise ChunkPlacementIntegrityError(
                     "ChunkPlacement does not match its Manifest Entry"

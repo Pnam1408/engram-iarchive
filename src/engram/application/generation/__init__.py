@@ -1,3 +1,5 @@
+"""Application-level Generation coordination and management."""
+
 from .coordinator import (
     ActiveGeneration,
     CoordinatorState,
@@ -8,6 +10,19 @@ from .coordinator import (
     GenerationCoordinatorError,
     GenerationInvariantError,
     GenerationSealPendingError,
+)
+from .manager import (
+    GenerationBufferIntegrityError,
+    GenerationEncodingIntegrityError,
+    GenerationEncodingResult,
+    GenerationShardCommitmentIntegrityError,
+    GenerationShardCommitmentResult,
+    GenerationManifestConflictError,
+    GenerationManager,
+    GenerationManagerError,
+    GenerationManifestFinalizationResult,
+    GenerationNotFoundError,
+    GenerationStateError,
 )
 
 __all__ = [
@@ -20,4 +35,15 @@ __all__ = [
     "GenerationCoordinatorError",
     "GenerationInvariantError",
     "GenerationSealPendingError",
+    "GenerationManager",
+    "GenerationManagerError",
+    "GenerationNotFoundError",
+    "GenerationStateError",
+    "GenerationBufferIntegrityError",
+    "GenerationEncodingIntegrityError",
+    "GenerationEncodingResult",
+    "GenerationShardCommitmentIntegrityError",
+    "GenerationShardCommitmentResult",
+    "GenerationManifestConflictError",
+    "GenerationManifestFinalizationResult",
 ]
