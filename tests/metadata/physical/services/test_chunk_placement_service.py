@@ -53,6 +53,22 @@ class Placements:
             if item.object_id == object_id and item.chunk_id == chunk_id
         )
 
+    def get_for_chunk_in_generation(self, object_id, chunk_id, generation_id):
+        matches = tuple(
+            item
+            for item in self.items.values()
+            if (
+                item.object_id == object_id
+                and item.chunk_id == chunk_id
+                and item.generation_id == generation_id
+            )
+        )
+        if len(matches) > 1:
+            raise ChunkPlacementIntegrityError(
+                "Duplicate Placements for Object/Chunk in Generation"
+            )
+        return matches[0] if matches else None
+
     def put(self, placement, batch):
         self.staged.append((placement, batch))
 
