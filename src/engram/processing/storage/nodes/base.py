@@ -18,6 +18,11 @@ from engram.processing.storage.nodes.models import (
 class NodeSigner(Protocol):
     """Signs canonical node statements; verification stays network-side."""
 
+    @property
+    def public_key(self) -> bytes:
+        """Return the raw 32-byte public key for network-side verification."""
+        ...
+
     def sign(self, payload: bytes) -> bytes:
         """Return a signature over the supplied canonical payload."""
         ...
