@@ -14,6 +14,8 @@ from engram.processing.storage.nodes.signing.ed25519 import (
 from engram.processing.storage.nodes.signing.payloads import (
     STORAGE_ACK_DOMAIN,
     STORAGE_CHALLENGE_RESPONSE_DOMAIN,
+    ChallengeResponseSigningFields,
+    StorageAckSigningFields,
     canonical_challenge_response_payload,
     canonical_storage_ack_payload,
 )

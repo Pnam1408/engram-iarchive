@@ -49,7 +49,7 @@ class StoreShardRequest:
 
 @dataclass(frozen=True, slots=True)
 class StoreShardResult:
-    """Node-signed acknowledgement of a durably stored shard."""
+    """Node-signed acknowledgement; ``issued_at`` is Unix milliseconds."""
 
     node_id: str
     placement_id: str

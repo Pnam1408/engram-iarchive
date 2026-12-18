@@ -12,6 +12,7 @@ from engram.processing.storage.nodes.exceptions import (
     StorageNodeShardNotFoundError,
     StorageNodeUnavailableError,
 )
+from engram.processing.storage.nodes.mock_node import MockStorageNode
 from engram.processing.storage.nodes.models import (
     NodeIdentity,
     ReadShardRequest,
@@ -24,6 +25,7 @@ __all__ = [
     "NodeSigner",
     "ShardPoStProver",
     "StorageNodeClient",
+    "MockStorageNode",
     "NodeIdentity",
     "StoreShardRequest",
     "StoreShardResult",

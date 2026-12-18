@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from engram.challenge.models import ChallengeResponse, StorageChallenge
+from engram.challenge.models import (
+    ChallengeResponse,
+    StorageChallengeEnvelope,
+)
+from engram.zk.shard_post.witness import ShardPoStWitness
 from engram.processing.storage.nodes.models import (
     NodeIdentity,
     ReadShardRequest,
@@ -34,10 +38,9 @@ class ShardPoStProver(Protocol):
 
     def prove(
         self,
-        shard_data: bytes,
-        challenge: StorageChallenge,
+        witness: ShardPoStWitness,
     ) -> tuple[dict[str, object], dict[str, object]]:
-        """Return ``(public_inputs, proof)`` in the configured ZK format."""
+        """Prove the already validated witness in the configured ZK format."""
         ...
 
 
@@ -65,7 +68,7 @@ class StorageNodeClient(Protocol):
         """Read a previously stored shard from durable node storage."""
         ...
 
-    def prove_storage(self, challenge: StorageChallenge) -> ChallengeResponse:
+    def prove_storage(self, envelope: StorageChallengeEnvelope) -> ChallengeResponse:
         """Produce a signed challenge response using locally stored bytes."""
         ...
 
