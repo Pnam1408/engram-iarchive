@@ -4,6 +4,7 @@
 __pycache__
 build
 zk/node_modules
+zk/artifacts
 results
 storage_nodes
 *.wtns
@@ -13,3 +14,4 @@ target
 .hypothesis
 data
 *.so
+*.ptau

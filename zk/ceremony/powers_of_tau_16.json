@@ -1,0 +1,9 @@
+{
+  "ceremony_id": "circominfo-bn128-pot16",
+  "curve": "bn128",
+  "power": 16,
+  "file_name": "powersOfTau28_hez_final_16.ptau",
+  "sha256": "1c401abb57c9ce531370f3015c3e75c0892e0f32b8b1e94ace0f6682d9695922",
+  "source_repository": "circom.info prepared BN128 ceremony",
+  "source_url": "https://circom.info/powersOfTau28_hez_final_16.ptau"
+}

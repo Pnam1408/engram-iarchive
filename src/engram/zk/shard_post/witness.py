@@ -16,6 +16,7 @@ from engram.commitment.shard_merkle.tree import (
     verify_chunk_proof,
 )
 from engram.processing.exceptions import ProcessingError
+from .models import ShardPoStCircuitConfig, ShardPoStCircuitConfigError
 
 
 class ShardPoStWitnessError(ProcessingError):
@@ -24,38 +25,6 @@ class ShardPoStWitnessError(ProcessingError):
 
 class ShardPoStShardMismatchError(ShardPoStWitnessError):
     """The locally stored shard does not match the supplied commitment context."""
-
-
-class ShardPoStCircuitConfigError(ShardPoStWitnessError):
-    """The shard/generation dimensions cannot be represented by this circuit."""
-
-
-@dataclass(frozen=True, slots=True)
-class ShardPoStCircuitConfig:
-    """Compile-time dimensions for one generation's EngramShardPoSt circuit."""
-
-    n_shards: int
-    shard_bytes_len: int
-    n_chunks: int
-    chunk_depth: int
-    shard_depth: int
-
-    def __post_init__(self) -> None:
-        if self.n_shards < 2:
-            raise ShardPoStCircuitConfigError("circuit requires at least 2 shards")
-        if self.shard_bytes_len <= CHUNK_BYTES:
-            raise ShardPoStCircuitConfigError(
-                f"circuit requires shard_bytes_len > {CHUNK_BYTES}"
-            )
-        if self.n_chunks < 2:
-            raise ShardPoStCircuitConfigError("circuit requires at least 2 chunks")
-        expected_chunks = (self.shard_bytes_len + CHUNK_BYTES - 1) // CHUNK_BYTES
-        if self.n_chunks != expected_chunks:
-            raise ShardPoStCircuitConfigError("n_chunks does not match shard byte length")
-        if self.chunk_depth != (self.n_chunks - 1).bit_length():
-            raise ShardPoStCircuitConfigError("chunk_depth is inconsistent")
-        if self.shard_depth != (self.n_shards - 1).bit_length():
-            raise ShardPoStCircuitConfigError("shard_depth is inconsistent")
 
 
 @dataclass(frozen=True, slots=True)
