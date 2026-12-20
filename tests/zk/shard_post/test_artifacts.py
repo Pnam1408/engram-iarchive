@@ -43,9 +43,10 @@ def _bundle(root: Path, setup_id: str = "dev-setup-1"):
     config = _config()
     bundle = root / config.circuit_id / setup_id
     source_hash = _write(bundle / "source/engram_shard_post_main.circom", b"circuit source")
-    r1cs_hash = _write(bundle / "compile/circuit.r1cs", b"r1cs")
-    wasm_hash = _write(bundle / "compile/circuit_js/circuit.wasm", b"wasm")
-    _write(bundle / "compile/circuit.sym", b"symbols")
+    r1cs_hash = _write(bundle / "compile/engram_shard_post_main.r1cs", b"r1cs")
+    wasm_hash = _write(bundle / "compile/engram_shard_post_main_js/engram_shard_post_main.wasm", b"wasm")
+    witness_generator_hash = _write(bundle / "compile/engram_shard_post_main_js/generate_witness.js", b"// witness generator")
+    _write(bundle / "compile/engram_shard_post_main.sym", b"symbols")
     proving_hash = _write(bundle / "groth16/proving_key.zkey", b"proving key")
     verification_hash = _write(
         bundle / "groth16/verification_key.json", b'{"protocol":"groth16"}'
@@ -69,6 +70,7 @@ def _bundle(root: Path, setup_id: str = "dev-setup-1"):
         setup_type=CircuitSetupType.DEVELOPMENT,
         created_at=1_800_000_000_000,
         symbols_hash=hashlib.sha256(b"symbols").hexdigest(),
+        witness_generator_hash=witness_generator_hash,
     )
     (bundle / "manifest.json").write_text(
         json.dumps(manifest.to_dict()), encoding="utf-8"
@@ -119,7 +121,8 @@ def test_prover_manager_resolves_exact_bundle_and_checks_hashes(tmp_path):
 
 def test_verifier_manager_only_requires_verification_key(tmp_path):
     config, artifact_id, manifest, bundle = _bundle(tmp_path)
-    (bundle / "compile/circuit_js/circuit.wasm").unlink()
+    (bundle / "compile/engram_shard_post_main_js/engram_shard_post_main.wasm").unlink()
+    (bundle / "compile/engram_shard_post_main_js/generate_witness.js").unlink()
     (bundle / "groth16/proving_key.zkey").unlink()
     manager = CircuitArtifactManager(tmp_path, role=CircuitArtifactRole.VERIFIER)
     assert manager.resolve_by_id(artifact_id).manifest == manifest
@@ -135,7 +138,7 @@ def test_missing_required_prover_artifact_is_rejected(tmp_path):
 
 def test_hash_mismatch_is_rejected(tmp_path):
     config, artifact_id, _, bundle = _bundle(tmp_path)
-    (bundle / "compile/circuit_js/circuit.wasm").write_bytes(b"tampered")
+    (bundle / "compile/engram_shard_post_main_js/engram_shard_post_main.wasm").write_bytes(b"tampered")
     manager = CircuitArtifactManager(tmp_path, role=CircuitArtifactRole.PROVER)
     with pytest.raises(CircuitArtifactIntegrityError, match="wasm_hash"):
         manager.resolve_by_id(artifact_id)
@@ -158,8 +161,8 @@ def test_unknown_circuit_is_not_found(tmp_path):
 
 def test_bundle_symlinks_are_rejected(tmp_path):
     config, artifact_id, _, bundle = _bundle(tmp_path)
-    link = bundle / "compile/circuit_js/linked.wasm"
-    link.symlink_to(bundle / "compile/circuit_js/circuit.wasm")
+    link = bundle / "compile/engram_shard_post_main_js/linked.wasm"
+    link.symlink_to(bundle / "compile/engram_shard_post_main_js/engram_shard_post_main.wasm")
     manager = CircuitArtifactManager(tmp_path, role=CircuitArtifactRole.PROVER)
     with pytest.raises(CircuitArtifactIntegrityError, match="symlink"):
         manager.resolve_by_id(artifact_id)
@@ -169,7 +172,7 @@ def test_builder_role_checks_source_and_r1cs_hashes(tmp_path):
     config, artifact_id, _, bundle = _bundle(tmp_path)
     manager = CircuitArtifactManager(tmp_path, role=CircuitArtifactRole.BUILDER)
     manager.resolve_by_id(artifact_id)
-    (bundle / "compile/circuit.r1cs").write_bytes(b"tampered r1cs")
+    (bundle / "compile/engram_shard_post_main.r1cs").write_bytes(b"tampered r1cs")
     with pytest.raises(CircuitArtifactIntegrityError, match="r1cs_hash"):
         manager.resolve_by_id(artifact_id)
 
@@ -211,3 +214,14 @@ def test_groth16_proof_round_trip():
         "globalRoot": "123", "shardIndex": "1", "chunkIndex": "2"
     }
     assert fields["proof"] == proof.to_mapping()
+
+
+def test_witness_generator_hash_is_checked_for_prover_role(tmp_path):
+    config, artifact_id, manifest, bundle = _bundle(tmp_path)
+    manager = CircuitArtifactManager(tmp_path, role=CircuitArtifactRole.PROVER)
+    assert manager.resolve_by_id(artifact_id).paths.witness_generator.is_file()
+    (bundle / "compile/engram_shard_post_main_js/generate_witness.js").write_bytes(
+        b"tampered witness generator"
+    )
+    with pytest.raises(CircuitArtifactIntegrityError, match="witness_generator_hash"):
+        manager.resolve_by_id(artifact_id)

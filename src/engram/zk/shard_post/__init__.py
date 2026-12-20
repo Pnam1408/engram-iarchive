@@ -76,3 +76,27 @@ __all__ += [
     "PowersOfTauRegistry",
     "ResolvedPowersOfTau",
 ]
+
+from .prover import (
+    ShardPoStProver,
+    ShardPoStProverError,
+    ShardPoStProverToolchain,
+)
+
+__all__ += [
+    "ShardPoStProver",
+    "ShardPoStProverError",
+    "ShardPoStProverToolchain",
+]
+
+from .verifier import (
+    ShardPoStVerifier,
+    ShardPoStVerifierError,
+    ShardPoStVerifierToolchain,
+)
+
+__all__ += [
+    "ShardPoStVerifier",
+    "ShardPoStVerifierError",
+    "ShardPoStVerifierToolchain",
+]

@@ -151,7 +151,8 @@ class CircuitArtifactBuilder:
                 / f"{self.MAIN_NAME.removesuffix('.circom')}.wasm"
             )
             symbols = compile_dir / f"{self.MAIN_NAME.removesuffix('.circom')}.sym"
-            for path in (r1cs, wasm, symbols):
+            witness_generator = wasm.parent / "generate_witness.js"
+            for path in (r1cs, wasm, symbols, witness_generator):
                 if not path.is_file():
                     raise CircuitArtifactBuildError(
                         f"Circom did not produce {path.name}"
@@ -258,6 +259,7 @@ class CircuitArtifactBuilder:
                 snarkjs_version=self._toolchain.snarkjs_version,
                 wasm_hash=self._sha256(wasm),
                 symbols_hash=self._sha256(symbols),
+                witness_generator_hash=self._sha256(witness_generator),
                 proving_key_hash=self._sha256(proving_key),
                 verification_key_hash=self._sha256(verification_key),
                 powers_of_tau_hash=ptau.manifest.sha256,

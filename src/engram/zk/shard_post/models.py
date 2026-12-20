@@ -127,6 +127,7 @@ class CircuitArtifactManifest:
     created_at: int
     public_input_names: tuple[str, ...] = PUBLIC_INPUT_NAMES
     symbols_hash: str | None = None
+    witness_generator_hash: str | None = None
     schema_version: int = 1
 
     def __post_init__(self) -> None:
@@ -145,6 +146,8 @@ class CircuitArtifactManifest:
             _require_sha256(name, getattr(self, name))
         if self.symbols_hash is not None:
             _require_sha256("symbols_hash", self.symbols_hash)
+        if self.witness_generator_hash is not None:
+            _require_sha256("witness_generator_hash", self.witness_generator_hash)
         if not isinstance(self.setup_type, CircuitSetupType):
             raise InvalidArtifactError("setup_type must be CircuitSetupType")
         _require_int("created_at", self.created_at, minimum=0)
@@ -170,6 +173,7 @@ class CircuitArtifactManifest:
             "snarkjs_version": self.snarkjs_version,
             "wasm_hash": self.wasm_hash,
             "symbols_hash": self.symbols_hash,
+            "witness_generator_hash": self.witness_generator_hash,
             "proving_key_hash": self.proving_key_hash,
             "verification_key_hash": self.verification_key_hash,
             "powers_of_tau_hash": self.powers_of_tau_hash,
@@ -193,6 +197,7 @@ class CircuitArtifactManifest:
                 snarkjs_version=data["snarkjs_version"],
                 wasm_hash=data["wasm_hash"],
                 symbols_hash=data.get("symbols_hash"),
+                witness_generator_hash=data.get("witness_generator_hash"),
                 proving_key_hash=data["proving_key_hash"],
                 verification_key_hash=data["verification_key_hash"],
                 powers_of_tau_hash=data["powers_of_tau_hash"],

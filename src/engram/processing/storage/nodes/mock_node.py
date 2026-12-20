@@ -12,10 +12,16 @@ from engram.processing.exceptions import (
     StorageIntegrityError,
     StorageNotFoundError,
 )
+from engram.challenge.models import ChallengeResponse, StorageChallengeEnvelope
 from engram.processing.storage.base import StorageBackend
 from engram.processing.storage.models import StorageObject
-from engram.processing.storage.nodes.base import NodeSigner
+from engram.processing.storage.nodes.base import (
+    NodeSigner,
+    ShardPoStProver,
+)
 from engram.processing.storage.nodes.exceptions import (
+    StorageNodeChallengeError,
+    StorageNodeError,
     StorageNodeIntegrityError,
     StorageNodeShardNotFoundError,
     StorageNodeUnavailableError,
@@ -27,8 +33,16 @@ from engram.processing.storage.nodes.models import (
     StoreShardRequest,
     StoreShardResult,
 )
+from engram.zk.shard_post.models import (
+    ShardPoStProofResult,
+    ShardPoStPublicInputs,
+)
+from engram.zk.shard_post.prover import ShardPoStProver
+from engram.zk.shard_post.witness import ShardPoStWitnessBuilder
 from engram.processing.storage.nodes.signing.payloads import (
+    ChallengeResponseSigningFields,
     StorageAckSigningFields,
+    canonical_challenge_response_payload,
     canonical_storage_ack_payload,
 )
 
@@ -47,6 +61,7 @@ class MockStorageNode:
         signer: NodeSigner,
         *,
         clock_ms: Callable[[], int] | None = None,
+        prover: ShardPoStProver | None = None,
     ) -> None:
         if not isinstance(identity, NodeIdentity):
             raise TypeError("identity must be a NodeIdentity")
@@ -58,6 +73,7 @@ class MockStorageNode:
         self._identity = identity
         self._backend = backend
         self._signer = signer
+        self._prover = prover
         self._clock_ms = clock_ms or (lambda: time.time_ns() // 1_000_000)
 
     @property
@@ -280,3 +296,116 @@ class MockStorageNode:
                 "storage backend returned an invalid existence result"
             )
         return exists
+
+    def prove_storage(self, envelope: StorageChallengeEnvelope) -> ChallengeResponse:
+        """Read the challenged shard, build a local witness, prove and sign it.
+
+        All proof inputs derived from shard contents come from the bytes read
+        from this node's own backend. The node does not consult Network
+        metadata, placement records, receipts, or Generation lifecycle state.
+        """
+        if not isinstance(envelope, StorageChallengeEnvelope):
+            raise TypeError("envelope must be a StorageChallengeEnvelope")
+        if self._prover is None:
+            raise StorageNodeChallengeError(
+                "Shard PoSt prover is not configured on this storage node"
+            )
+
+        challenge = envelope.challenge
+        if challenge.node_id != self._identity.node_id:
+            raise StorageNodeChallengeError(
+                "challenge node_id does not match this storage node"
+            )
+
+        try:
+            locator = self._canonical_storage_locator(
+                challenge.generation_id,
+                challenge.shard_index,
+            )
+            read_result = self.read_shard(
+                ReadShardRequest(
+                    generation_id=challenge.generation_id,
+                    shard_index=challenge.shard_index,
+                    storage_locator=locator,
+                )
+            )
+            if read_result.node_id != self._identity.node_id:
+                raise StorageNodeIntegrityError(
+                    "read shard result identity does not match this node"
+                )
+            if (
+                read_result.generation_id != challenge.generation_id
+                or read_result.shard_index != challenge.shard_index
+            ):
+                raise StorageNodeIntegrityError(
+                    "read shard result does not match the requested challenge"
+                )
+
+            witness = ShardPoStWitnessBuilder.build(
+                read_result.shard_data,
+                envelope,
+            )
+            proof_result = self._prover.prove(witness)
+            if not isinstance(proof_result, ShardPoStProofResult):
+                raise StorageNodeChallengeError(
+                    "configured prover returned an invalid proof result"
+                )
+            if (
+                proof_result.generation_id != challenge.generation_id
+                or proof_result.challenge_id != challenge.challenge_id
+            ):
+                raise StorageNodeIntegrityError(
+                    "prover result is not bound to the supplied challenge"
+                )
+
+            expected_public_inputs = ShardPoStPublicInputs(
+                global_root=int(challenge.global_root),
+                shard_index=challenge.shard_index,
+                chunk_index=challenge.chunk_index,
+            )
+            if proof_result.public_inputs != expected_public_inputs:
+                raise StorageNodeIntegrityError(
+                    "prover public inputs do not match the supplied challenge"
+                )
+
+            issued_at = self._clock_ms()
+            fields = ChallengeResponseSigningFields(
+                node_id=self._identity.node_id,
+                challenge_id=challenge.challenge_id,
+                generation_id=challenge.generation_id,
+                shard_index=challenge.shard_index,
+                chunk_index=challenge.chunk_index,
+                public_inputs=proof_result.public_inputs.to_mapping(),
+                proof=proof_result.proof.to_mapping(),
+                issued_at=issued_at,
+            )
+            payload = canonical_challenge_response_payload(challenge, fields)
+            try:
+                signature = self._signer.sign(payload)
+            except Exception as exc:
+                raise StorageNodeUnavailableError(
+                    "node could not sign the challenge response"
+                ) from exc
+
+            if not isinstance(signature, bytes) or not signature:
+                raise StorageNodeIntegrityError(
+                    "node signer returned an empty or invalid challenge signature"
+                )
+
+            return ChallengeResponse(
+                node_id=fields.node_id,
+                challenge_id=fields.challenge_id,
+                generation_id=fields.generation_id,
+                shard_index=fields.shard_index,
+                chunk_index=fields.chunk_index,
+                public_inputs=fields.public_inputs,
+                proof=fields.proof,
+                issued_at=fields.issued_at,
+                signature=signature,
+            )
+        except StorageNodeError:
+            raise
+        except Exception as exc:
+            raise StorageNodeChallengeError(
+                "node could not produce a Shard PoSt challenge response"
+            ) from exc

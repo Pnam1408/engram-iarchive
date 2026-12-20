@@ -8,6 +8,7 @@ from engram.challenge.models import (
     ChallengeResponse,
     StorageChallengeEnvelope,
 )
+from engram.zk.shard_post.models import ShardPoStProofResult
 from engram.zk.shard_post.witness import ShardPoStWitness
 from engram.processing.storage.nodes.models import (
     NodeIdentity,
@@ -39,7 +40,7 @@ class ShardPoStProver(Protocol):
     def prove(
         self,
         witness: ShardPoStWitness,
-    ) -> tuple[dict[str, object], dict[str, object]]:
+    ) -> ShardPoStProofResult:
         """Prove the already validated witness in the configured ZK format."""
         ...
 

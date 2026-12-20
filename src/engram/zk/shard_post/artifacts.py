@@ -47,6 +47,7 @@ class CircuitArtifactPaths:
     r1cs: Path
     wasm: Path
     symbols: Path
+    witness_generator: Path
     proving_key: Path
     verification_key: Path
 
@@ -64,9 +65,10 @@ class CircuitArtifactManager:
       root/<circuit_id>/<setup_id>/
         manifest.json
         source/engram_shard_post_main.circom
-        compile/circuit.r1cs
-        compile/circuit_js/circuit.wasm
-        compile/circuit.sym
+        compile/engram_shard_post_main.r1cs
+        compile/engram_shard_post_main_js/engram_shard_post_main.wasm
+        compile/engram_shard_post_main_js/generate_witness.js
+        compile/engram_shard_post_main.sym
         groth16/proving_key.zkey
         groth16/verification_key.json
 
@@ -87,6 +89,10 @@ class CircuitArtifactManager:
     @property
     def artifact_root(self) -> Path:
         return self._root
+
+    @property
+    def role(self) -> CircuitArtifactRole:
+        return self._role
 
     def resolve(
         self,
@@ -154,9 +160,10 @@ class CircuitArtifactManager:
             bundle_dir=bundle_dir,
             manifest=manifest_path,
             circuit_source=bundle_dir / "source" / "engram_shard_post_main.circom",
-            r1cs=bundle_dir / "compile" / "circuit.r1cs",
-            wasm=bundle_dir / "compile" / "circuit_js" / "circuit.wasm",
-            symbols=bundle_dir / "compile" / "circuit.sym",
+            r1cs=bundle_dir / "compile" / "engram_shard_post_main.r1cs",
+            wasm=bundle_dir / "compile" / "engram_shard_post_main_js" / "engram_shard_post_main.wasm",
+            symbols=bundle_dir / "compile" / "engram_shard_post_main.sym",
+            witness_generator=bundle_dir / "compile" / "engram_shard_post_main_js" / "generate_witness.js",
             proving_key=bundle_dir / "groth16" / "proving_key.zkey",
             verification_key=bundle_dir / "groth16" / "verification_key.json",
         )
@@ -175,7 +182,9 @@ class CircuitArtifactManager:
     def _validate_required_files(self, paths: CircuitArtifactPaths) -> None:
         common = [paths.manifest]
         if self._role in (CircuitArtifactRole.PROVER, CircuitArtifactRole.BUILDER):
-            common.extend([paths.wasm, paths.proving_key])
+            common.extend([paths.r1cs, paths.wasm, paths.proving_key])
+            if self._role is CircuitArtifactRole.PROVER:
+                common.append(paths.witness_generator)
         if self._role in (CircuitArtifactRole.VERIFIER, CircuitArtifactRole.BUILDER):
             common.append(paths.verification_key)
         if self._role is CircuitArtifactRole.BUILDER:
@@ -195,12 +204,17 @@ class CircuitArtifactManager:
             "source_hash": (paths.circuit_source, manifest.artifact_id.source_hash),
             "r1cs_hash": (paths.r1cs, manifest.artifact_id.r1cs_hash),
             "wasm_hash": (paths.wasm, manifest.wasm_hash),
+            "witness_generator_hash": (paths.witness_generator, manifest.witness_generator_hash),
             "proving_key_hash": (paths.proving_key, manifest.proving_key_hash),
             "verification_key_hash": (
                 paths.verification_key, manifest.verification_key_hash
             ),
         }
         for field, (path, expected) in checks.items():
+            if expected is None:
+                # Legacy bundles predate witness-generator hashing. The file is
+                # still required for proving, but new builds pin its digest.
+                continue
             if not path.is_file():
                 # Artifacts not needed by this role may intentionally be absent.
                 continue
