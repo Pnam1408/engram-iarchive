@@ -33,13 +33,22 @@ def _bundle(root: Path):
     bundle = root / circuit.circuit_id / "setup-1"
     source_hash = _write(bundle / "source/engram_shard_post_main.circom", b"source")
     r1cs_hash = _write(bundle / "compile/engram_shard_post_main.r1cs", b"r1cs")
-    wasm_hash = _write(bundle / "compile/engram_shard_post_main_js/engram_shard_post_main.wasm", b"wasm")
-    generator_hash = _write(bundle / "compile/engram_shard_post_main_js/generate_witness.js", b"generator")
+    wasm_hash = _write(
+        bundle / "compile/engram_shard_post_main_js/engram_shard_post_main.wasm",
+        b"wasm",
+    )
+    generator_hash = _write(
+        bundle / "compile/engram_shard_post_main_js/generate_witness.js", b"generator"
+    )
     _write(bundle / "compile/engram_shard_post_main.sym", b"symbols")
     proving_hash = _write(bundle / "groth16/proving_key.zkey", b"proving key")
-    verification_hash = _write(bundle / "groth16/verification_key.json", b'{"protocol":"groth16"}')
+    verification_hash = _write(
+        bundle / "groth16/verification_key.json", b'{"protocol":"groth16"}'
+    )
     manifest = CircuitArtifactManifest(
-        artifact_id=CircuitArtifactId(circuit.circuit_id, source_hash, r1cs_hash, "setup-1"),
+        artifact_id=CircuitArtifactId(
+            circuit.circuit_id, source_hash, r1cs_hash, "setup-1"
+        ),
         circuit=circuit,
         compiler_version="2.2.3",
         circomlib_version="2.0.5",
@@ -53,7 +62,9 @@ def _bundle(root: Path):
         setup_type=CircuitSetupType.DEVELOPMENT,
         created_at=1_800_000_000_000,
     )
-    (bundle / "manifest.json").write_text(json.dumps(manifest.to_dict()), encoding="utf-8")
+    (bundle / "manifest.json").write_text(
+        json.dumps(manifest.to_dict()), encoding="utf-8"
+    )
     return circuit
 
 
@@ -93,9 +104,11 @@ def _response(**overrides):
     return ChallengeResponse(**values)
 
 
-def _verifier(tmp_path, monkeypatch, output="OK!"):
+def _verifier(tmp_path, monkeypatch, output="snarkJS: OK!"):
     circuit = _bundle(tmp_path / "artifacts")
-    manager = CircuitArtifactManager(tmp_path / "artifacts", role=CircuitArtifactRole.VERIFIER)
+    manager = CircuitArtifactManager(
+        tmp_path / "artifacts", role=CircuitArtifactRole.VERIFIER
+    )
     calls = []
 
     def runner(command, **kwargs):
@@ -127,8 +140,10 @@ def test_verifier_accepts_valid_proof_and_uses_verification_key(tmp_path, monkey
     assert list((tmp_path / "work").iterdir()) == []
 
 
-def test_verifier_returns_false_for_cryptographically_invalid_proof(tmp_path, monkeypatch):
-    verifier, _ = _verifier(tmp_path, monkeypatch, output="Invalid proof")
+def test_verifier_returns_false_for_cryptographically_invalid_proof(
+    tmp_path, monkeypatch
+):
+    verifier, _ = _verifier(tmp_path, monkeypatch, output="snarkJS: Invalid proof")
     assert verifier.verify(_challenge(), _response()) is False
 
 
@@ -137,10 +152,21 @@ def test_verifier_returns_false_for_cryptographically_invalid_proof(tmp_path, mo
     [
         ({"chunk_index": 1}, "chunk_index"),
         ({"node_id": "other-node"}, "node_id"),
-        ({"public_inputs": {"globalRoot": "124", "shardIndex": "1", "chunkIndex": "2"}}, "public inputs"),
+        (
+            {
+                "public_inputs": {
+                    "globalRoot": "124",
+                    "shardIndex": "1",
+                    "chunkIndex": "2",
+                }
+            },
+            "public inputs",
+        ),
     ],
 )
-def test_verifier_rejects_response_not_bound_to_challenge(tmp_path, monkeypatch, overrides, message):
+def test_verifier_rejects_response_not_bound_to_challenge(
+    tmp_path, monkeypatch, overrides, message
+):
     verifier, calls = _verifier(tmp_path, monkeypatch)
     with pytest.raises(ShardPoStVerifierError, match=message):
         verifier.verify(_challenge(), _response(**overrides))
@@ -149,7 +175,9 @@ def test_verifier_rejects_response_not_bound_to_challenge(tmp_path, monkeypatch,
 
 def test_verifier_rejects_noncanonical_public_input(tmp_path, monkeypatch):
     verifier, calls = _verifier(tmp_path, monkeypatch)
-    response = _response(public_inputs={"globalRoot": "0123", "shardIndex": "1", "chunkIndex": "2"})
+    response = _response(
+        public_inputs={"globalRoot": "0123", "shardIndex": "1", "chunkIndex": "2"}
+    )
     with pytest.raises(ShardPoStVerifierError, match="canonical decimal"):
         verifier.verify(_challenge(), response)
     assert calls == []

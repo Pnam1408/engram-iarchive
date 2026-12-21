@@ -11,6 +11,7 @@ from typing import Callable
 from engram.processing.artifacts import EncodedShardSet, GenerationPayload
 from engram.processing.contracts import ErasureCodingConfig, ErasureEncoder
 from engram.processing.storage import StorageProcessor
+from engram.processing.exceptions import InvalidArtifactError, StorageError, StorageNotFoundError
 from engram.processing.storage.models import StoredShardSet
 
 from engram.commitment.generation import GenerationCommitmentService
@@ -275,19 +276,53 @@ class GenerationManager:
                     "Cannot encode a Generation without its persisted Manifest"
                 )
             self._validate_payload_against_manifest(payload, manifest_bundle)
-            config = ErasureCodingConfig(
-                data_shards=generation.data_shards,
-                total_shards=generation.total_shards,
-            )
-            encoded = self._encoder.encode(payload, config=config)
-            self._validate_encoded_shards(generation, payload, encoded)
-
             existing = self._shards.get_shard_set(generation_id)
-            if existing is not None:
-                self._validate_existing_shards(encoded, existing)
+            encoded: EncodedShardSet | None = None
+            stored: StoredShardSet | None = None
 
-            stored = self._storage.store(generation_id, encoded)
-            self._validate_stored_shards(generation, encoded, stored)
+            # ENCODED is a durable claim: recover the exact local artifacts
+            # from storage and verify them against GenerationShard metadata.
+            # Do not silently re-encode if an artifact is missing or corrupt.
+            if generation.status is GenerationStatus.ENCODED:
+                if existing is None:
+                    raise GenerationEncodingIntegrityError(
+                        "ENCODED Generation is missing persisted GenerationShard metadata"
+                    )
+                try:
+                    encoded, stored = self._load_persisted_shards(
+                        generation, payload, existing
+                    )
+                except StorageNotFoundError as exc:
+                    raise GenerationEncodingIntegrityError(
+                        "ENCODED Generation is missing a locally persisted shard"
+                    ) from exc
+
+            # An interrupted ENCODING attempt may have completed the local
+            # writes and metadata commit but crashed before ENCODED was saved.
+            # Reuse that complete set; if any object is simply absent, retry
+            # encoding and idempotent storage. Hash/size conflicts fail closed.
+            elif existing is not None:
+                try:
+                    encoded, stored = self._load_persisted_shards(
+                        generation, payload, existing
+                    )
+                except StorageNotFoundError:
+                    encoded = None
+                    stored = None
+
+            if encoded is None or stored is None:
+                config = ErasureCodingConfig(
+                    data_shards=generation.data_shards,
+                    total_shards=generation.total_shards,
+                )
+                encoded = self._encoder.encode(payload, config=config)
+                self._validate_encoded_shards(generation, payload, encoded)
+
+                if existing is not None:
+                    self._validate_existing_shards(encoded, existing)
+
+                stored = self._storage.store(generation_id, encoded)
+                self._validate_stored_shards(generation, encoded, stored)
 
             if existing is None:
                 metadata = self._build_shard_metadata(generation_id, encoded)
@@ -332,21 +367,67 @@ class GenerationManager:
                 already_encoded=was_already_encoded,
             )
 
-    def commit_shards(self, generation_id: str) -> GenerationShardCommitmentResult:
-        """Build and persist the two-level Merkle commitment for an ENCODED Generation.
+    def commit_shards(
+        self,
+        generation_id: str,
+        *,
+        encoding: GenerationEncodingResult,
+    ) -> GenerationShardCommitmentResult:
+        """Build and persist shard commitments from a completed encoding result.
 
-        Encoding is revalidated through ``encode_generation`` so retries cannot
-        commit roots for bytes that differ from the immutable stored shard set.
+        This method deliberately does not invoke ``encode_generation``. The
+        caller must supply the result of a successful encoding operation for
+        this Generation. The result is checked against the current Generation,
+        persisted GenerationShard metadata, and local storage receipt metadata
+        before any commitment is registered.
+
         Metadata writes are committed atomically; an existing exact commitment
         is accepted as an idempotent retry, while partial/conflicting metadata
         fails closed.
         """
         with self._lock:
             self._require_shard_commitment_dependencies()
-            encoding = self.encode_generation(generation_id)
-            generation = encoding.generation
+            if not isinstance(encoding, GenerationEncodingResult):
+                raise TypeError("encoding must be a GenerationEncodingResult")
+            if encoding.generation.generation_id != generation_id:
+                raise GenerationShardCommitmentIntegrityError(
+                    "Encoding result belongs to a different Generation"
+                )
+
+            generation = self._generations.get(generation_id)
+            if generation is None:
+                raise GenerationNotFoundError(generation_id)
             if generation.status is not GenerationStatus.ENCODED:
-                raise GenerationStateError("Shard commitment requires Generation ENCODED")
+                raise GenerationStateError(
+                    "Shard commitment requires Generation ENCODED"
+                )
+            if encoding.generation.status is not GenerationStatus.ENCODED:
+                raise GenerationStateError(
+                    "Supplied encoding result was not produced for an ENCODED Generation"
+                )
+            if encoding.stored_shards is None:
+                raise GenerationShardCommitmentIntegrityError(
+                    "Shard commitment requires locally persisted encoded shards"
+                )
+
+            self._validate_stored_shards(
+                generation,
+                encoding.encoded_shards,
+                encoding.stored_shards,
+            )
+            persisted_shards = self._shards.get_shard_set(generation_id)
+            if persisted_shards is None:
+                raise GenerationShardCommitmentIntegrityError(
+                    "GenerationShard metadata is missing"
+                )
+            self._validate_existing_shards(
+                encoding.encoded_shards,
+                persisted_shards,
+            )
+            if encoding.shard_metadata != persisted_shards:
+                raise GenerationShardCommitmentIntegrityError(
+                    "Encoding result shard metadata differs from persisted metadata"
+                )
 
             ordered = tuple(sorted(encoding.encoded_shards.shards, key=lambda item: item.index))
             expected_indices = tuple(range(generation.total_shards))
@@ -493,6 +574,40 @@ class GenerationManager:
                 raise GenerationEncodingIntegrityError(
                     "Sealed payload record mapping conflicts with Manifest entries"
                 )
+
+    def _load_persisted_shards(
+        self,
+        generation: Generation,
+        payload: GenerationPayload,
+        metadata: GenerationShardSet,
+    ) -> tuple[EncodedShardSet, StoredShardSet]:
+        if metadata.generation_id != generation.generation_id:
+            raise GenerationEncodingIntegrityError(
+                "Persisted GenerationShard metadata belongs to another Generation"
+            )
+        expected = tuple(
+            (shard.shard_index, shard.shard_size, shard.shard_hash.hex())
+            for shard in metadata.shards
+        )
+        try:
+            encoded, stored = self._storage.load(
+                generation.generation_id,
+                original_size=len(payload.data),
+                data_shards=generation.data_shards,
+                total_shards=generation.total_shards,
+                expected_shards=expected,
+            )
+        except StorageNotFoundError:
+            raise
+        except (StorageError, InvalidArtifactError) as exc:
+            raise GenerationEncodingIntegrityError(
+                "Persisted encoded shard set failed recovery validation"
+            ) from exc
+
+        self._validate_encoded_shards(generation, payload, encoded)
+        self._validate_stored_shards(generation, encoded, stored)
+        self._validate_existing_shards(encoded, metadata)
+        return encoded, stored
 
     @staticmethod
     def _validate_encoded_shards(

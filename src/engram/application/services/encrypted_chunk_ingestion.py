@@ -30,8 +30,12 @@ class GenerationIngestionPort(Protocol):
     def accept_verified_chunks(
         self,
         chunks: tuple[EncryptedChunk, ...],
-    ) -> None:
-        """Accept chunks idempotently; repeated calls must not duplicate work."""
+    ) -> object:
+        """Accept chunks idempotently; repeated calls must not duplicate work.
+
+        Implementations may return an append/seal outcome for orchestration;
+        callers that only need acceptance may ignore it.
+        """
         ...
 
 
@@ -67,6 +71,7 @@ class EncryptedChunkIngestionResult:
     ciphertext_verified: bool
     availability_satisfied: bool
     forwarded_to_generation: bool
+    generation_outcome: object | None = None
 
 
 class EncryptedChunkIngestionService:
@@ -246,6 +251,7 @@ class EncryptedChunkIngestionService:
                 )
 
             forwarded = bool(chunks)
+            generation_outcome = None
             if forwarded:
                 if current.storage_status is PendingStorageStatus.NOT_STARTED:
                     self._update_status(
@@ -255,7 +261,7 @@ class EncryptedChunkIngestionService:
                     )
 
                 try:
-                    self._generation_manager.accept_verified_chunks(chunks)
+                    generation_outcome = self._generation_manager.accept_verified_chunks(chunks)
                 except Exception as exc:
                     # Keep IN_PROGRESS: the Generation manager may have
                     # accepted some/all data before the exception. Retry must
@@ -271,6 +277,7 @@ class EncryptedChunkIngestionService:
                 ciphertext_verified=True,
                 availability_satisfied=True,
                 forwarded_to_generation=forwarded,
+                generation_outcome=generation_outcome,
             )
 
     def _update_status(
