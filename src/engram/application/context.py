@@ -24,6 +24,7 @@ from engram.application.staging.submission_staging_service import (
 from engram.metadata.database import MetadataDB
 from engram.metadata.pending.repositories import PendingVersionRepository
 from .services.version_commit import VersionCommitCoordinator
+from .services.encrypted_chunk_ingestion import EncryptedChunkIngestionService
 from .version.lifecycle import (
     PendingVersionStorageCoordinator,
     PendingVersionCommitCoordinator,
@@ -47,6 +48,7 @@ class ApplicationContext:
     pending_chunk_registry: PendingChunkRegistry
     pending_chunk_source_resolver: PendingChunkSourceResolver
     pending_version_repository: PendingVersionRepository
+    encrypted_chunk_ingestion: EncryptedChunkIngestionService
 
     object_lock_manager: ObjectLockManager
     version_commit: VersionCommitCoordinator

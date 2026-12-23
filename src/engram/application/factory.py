@@ -510,6 +510,7 @@ class ApplicationFactory:
                 storage_submission_verifier=storage_submission_verifier,
                 version_admission=pending_version_admission,
                 submission_staging=submission_staging,
+                encrypted_chunk_ingestion=encrypted_chunk_ingestion,
                 pending_chunk_registry=pending_chunk_registry,
                 pending_chunk_source_resolver=pending_chunk_source_resolver,
                 pending_version_repository=pending_version_repository,
