@@ -32,6 +32,7 @@ from .version.lifecycle import (
 from .verification import VersionSignatureVerifier
 from .verification import StorageSubmissionVerifier
 from .registry import PendingChunkRegistry
+from .orchestration import ApplicationOrchestrator
 
 
 @dataclass(slots=True)
@@ -60,6 +61,8 @@ class ApplicationContext:
     shard_distribution: ShardDistributionService
     generation_availability: GenerationAvailabilityService
     generation_workflow: GenerationWorkflowCoordinator
+
+    orchestrator: ApplicationOrchestrator
 
     _closed: bool = field(default=False, init=False, repr=False)
 

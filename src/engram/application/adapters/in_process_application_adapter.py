@@ -143,11 +143,7 @@ class InProcessApplicationAdapter(ApplicationPort):
         if not isinstance(candidate, VersionCandidate):
             raise TypeError("candidate must be a VersionCandidate")
 
-        pending = self._context.version_admission.admit(
-            candidate.version,
-            candidate.delta,
-            candidate.storage_submission,
-        )
+        pending = self._context.orchestrator.admit_version(candidate)
 
         return VersionAdmissionReceipt(
             object_id=pending.version.object_id,
@@ -163,17 +159,15 @@ class InProcessApplicationAdapter(ApplicationPort):
         if not isinstance(submission, EncryptedChunkSubmission):
             raise TypeError("submission must be an EncryptedChunkSubmission")
 
-        result = self._context.encrypted_chunk_ingestion.ingest(
-            delta=submission.delta,
-            chunks=submission.chunks,
-            submission=submission.storage_submission,
-        )
+        result = self._context.orchestrator.submit_encrypted_chunks(submission)
+
+        ingestion = result.ingestion
 
         return EncryptedChunkSubmissionReceipt(
-            version_id=result.version_id,
-            submitted_chunk_ids=result.submitted_chunk_ids,
-            accepted_chunk_count=result.accepted_chunk_count,
-            ciphertext_verified=result.ciphertext_verified,
-            availability_satisfied=result.availability_satisfied,
-            forwarded_to_generation=result.forwarded_to_generation,
+            version_id=ingestion.version_id,
+            submitted_chunk_ids=ingestion.submitted_chunk_ids,
+            accepted_chunk_count=ingestion.accepted_chunk_count,
+            ciphertext_verified=ingestion.ciphertext_verified,
+            availability_satisfied=ingestion.availability_satisfied,
+            forwarded_to_generation=ingestion.forwarded_to_generation,
         )

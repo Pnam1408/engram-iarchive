@@ -124,6 +124,7 @@ from .staging import (
 from .version.availability.service import (
     VersionPhysicalReadinessService,
 )
+from .orchestration import ApplicationOrchestrator
 
 
 class ApplicationFactory:
@@ -503,6 +504,15 @@ class ApplicationFactory:
                 lock_manager=object_lock_manager,
             )
 
+            orchestrator = ApplicationOrchestrator(
+                version_admission=pending_version_admission,
+                encrypted_chunk_ingestion=encrypted_chunk_ingestion,
+                generation_coordinator=generation_coordinator,
+                generation_workflow=generation_workflow,
+                pending_version_storage=pending_version_storage,
+                pending_version_commit=pending_version_commit,
+            )
+
             return ApplicationContext(
                 db=db,
                 version_commit=version_commit,
@@ -522,6 +532,7 @@ class ApplicationFactory:
                 shard_distribution=shard_distribution,
                 generation_availability=generation_availability,
                 generation_workflow=generation_workflow,
+                orchestrator=orchestrator,
             )
         except Exception:
             db.close()
