@@ -729,7 +729,7 @@ def test_deserialize_manifest_rejects_non_object_payload() -> None:
 
 def test_deserialize_manifest_rejects_non_list_records() -> None:
     payload = {
-        "format_version": 1,
+        "format_version": 2,
         "status": "COMPLETE",
         "records": {},
     }

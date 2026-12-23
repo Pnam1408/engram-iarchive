@@ -80,6 +80,10 @@ class MockStorageNode:
     def identity(self) -> NodeIdentity:
         return self._identity
 
+    @property
+    def public_key(self) -> bytes:
+        return self._signer.public_key
+
     @staticmethod
     def _canonical_storage_locator(generation_id: str, shard_index: int) -> str:
         """Return the same deterministic key convention used by StorageProcessor."""

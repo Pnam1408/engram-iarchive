@@ -5,6 +5,7 @@ from .adapters import (
     GenerationDistributionStateError,
     MetadataGenerationDistributionLifecycle,
     MetadataShardPlacementWriter,
+    MetadataGenerationDistributionReader,
     PlacementConflictError,
     PlacementStateError,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "GenerationDistributionStateError",
     "MetadataGenerationDistributionLifecycle",
     "MetadataShardPlacementWriter",
+    "MetadataGenerationDistributionReader",
     "NoEligibleStorageNodeError",
     "NodeSelectionRequest",
     "PlacementConflictError",

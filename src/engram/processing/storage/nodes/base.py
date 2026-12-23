@@ -61,6 +61,11 @@ class StorageNodeClient(Protocol):
         """Stable identity of this node."""
         ...
 
+    @property
+    def public_key(self) -> bytes:
+        """Trusted node public key used by the Network verifier."""
+        ...
+
     def store_shard(self, request: StoreShardRequest) -> StoreShardResult:
         """Persist a shard and return a node-signed storage acknowledgement."""
         ...

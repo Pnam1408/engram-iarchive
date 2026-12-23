@@ -6,12 +6,13 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from engram.application.models import StorageSubmission
-from engram.application.staging.models import (
+from ..models import StorageSubmission
+from .models import (
     StagedRecord,
     StagedSubmission,
+    VerifiedStagedChunk,
 )
-from engram.application.staging.ports import SubmissionStagingStore
+from .ports import SubmissionStagingStore
 from engram.metadata.logical.models import VersionDelta
 from engram.processing.artifacts import EncryptedChunk
 from engram.processing.payload.format import encode_record
@@ -40,7 +41,7 @@ class SubmissionStagingService:
     EncryptedChunkRootVerifier before calling stage().
     """
 
-    MANIFEST_FORMAT_VERSION = 1
+    MANIFEST_FORMAT_VERSION = 2
     MANIFEST_STATUS = "COMPLETE"
 
     def __init__(
@@ -106,6 +107,7 @@ class SubmissionStagingService:
                 records.append(
                     StagedRecord(
                         chunk_id=chunk.chunk_id,
+                        content_hash=self._content_hash_from_chunk(chunk),
                         record_hash=record_hash,
                         record_length=len(encoded),
                         record_file=record_file,
@@ -201,6 +203,22 @@ class SubmissionStagingService:
                 "Submission contains a chunk not referenced by VersionDelta"
             )
 
+    @staticmethod
+    def _content_hash_from_chunk(chunk: EncryptedChunk) -> bytes:
+        try:
+            content_hash = bytes.fromhex(chunk.plaintext_sha256)
+        except (TypeError, ValueError) as exc:
+            raise InvalidStagingSubmissionError(
+                f"Invalid plaintext SHA-256 for chunk: {chunk.chunk_id}"
+            ) from exc
+
+        if len(content_hash) != 32:
+            raise InvalidStagingSubmissionError(
+                f"Invalid plaintext SHA-256 length for chunk: {chunk.chunk_id}"
+            )
+
+        return content_hash
+
     # ------------------------------------------------------------------
     # Manifest serialization
     # ------------------------------------------------------------------
@@ -222,6 +240,7 @@ class SubmissionStagingService:
             "records": [
                 {
                     "chunk_id": record.chunk_id,
+                    "content_hash": record.content_hash.hex(),
                     "record_hash": record.record_hash.hex(),
                     "record_length": record.record_length,
                     "record_file": record.record_file,
@@ -270,15 +289,22 @@ class SubmissionStagingService:
                     "Existing staging has a different encrypted chunk root"
                 )
 
-            expected: dict[str, tuple[bytes, int]] = {}
+            expected: dict[str, tuple[bytes, bytes, int]] = {}
 
             for chunk in chunks:
                 encoded = encode_record(chunk)
                 record_hash = hashlib.sha256(encoded).digest()
-                expected[chunk.chunk_id] = (record_hash, len(encoded))
+                content_hash = self._content_hash_from_chunk(chunk)
+
+                expected[chunk.chunk_id] = (
+                    content_hash,
+                    record_hash,
+                    len(encoded),
+                )
 
             actual = {
                 record.chunk_id: (
+                    record.content_hash,
                     record.record_hash,
                     record.record_length,
                 )
@@ -348,6 +374,7 @@ class SubmissionStagingService:
             records.append(
                 StagedRecord(
                     chunk_id=item["chunk_id"],
+                    content_hash=bytes.fromhex(item["content_hash"]),
                     record_hash=bytes.fromhex(item["record_hash"]),
                     record_length=item["record_length"],
                     record_file=item["record_file"],
@@ -368,17 +395,12 @@ class SubmissionStagingService:
 
         return staged
 
-    def read_verified_record(
+    def _read_verified_staged_record(
         self,
         object_id: str,
         version_id: str,
         chunk_id: str,
-    ) -> bytes | None:
-        """Read one staged record and verify it against its manifest.
-
-        Returns None when the submission or requested chunk does not exist.
-        Raises StagingIntegrityError when staged data is inconsistent.
-        """
+    ) -> tuple[bytes, StagedRecord] | None:
         if not isinstance(object_id, str) or not object_id.strip():
             raise ValueError("object_id must be a non-empty string")
 
@@ -431,7 +453,7 @@ class SubmissionStagingService:
             if hashlib.sha256(record_bytes).digest() != staged_record.record_hash:
                 raise StagingIntegrityError(f"Staged record hash mismatch: {chunk_id}")
 
-            return record_bytes
+            return record_bytes, staged_record
 
         except StagingIntegrityError:
             raise
@@ -443,3 +465,45 @@ class SubmissionStagingService:
             raise StagingIntegrityError(
                 "Staged submission manifest is malformed"
             ) from exc
+
+    def read_verified_record(
+        self,
+        object_id: str,
+        version_id: str,
+        chunk_id: str,
+    ) -> bytes | None:
+        """Read one staged record and verify it against its manifest."""
+        result = self._read_verified_staged_record(
+            object_id,
+            version_id,
+            chunk_id,
+        )
+
+        if result is None:
+            return None
+
+        record_bytes, _ = result
+        return record_bytes
+
+    def read_verified_chunk(
+        self,
+        object_id: str,
+        version_id: str,
+        chunk_id: str,
+    ) -> VerifiedStagedChunk | None:
+        """Read a verified staged record together with its content hash."""
+        result = self._read_verified_staged_record(
+            object_id,
+            version_id,
+            chunk_id,
+        )
+
+        if result is None:
+            return None
+
+        record_bytes, staged_record = result
+
+        return VerifiedStagedChunk(
+            record_bytes=record_bytes,
+            content_hash=staged_record.content_hash,
+        )

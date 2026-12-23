@@ -1,6 +1,6 @@
 """Check whether every ChunkRef is backed by submitted or stored data."""
 
-from engram.application.resolution import PendingChunkSourceResolver
+from ..resolution import PendingChunkSourceResolver
 from engram.metadata.logical.models import VersionDelta
 from engram.metadata.physical.models import GenerationStatus
 from engram.metadata.physical.repositories import GenerationRepository

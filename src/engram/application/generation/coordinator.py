@@ -10,6 +10,7 @@ from engram.application.generation.ports import GenerationBufferPort
 from engram.metadata.database import MetadataDB
 from engram.metadata.physical.models import Generation, GenerationStatus
 from engram.processing.artifacts import GenerationPayload
+from engram.processing.artifacts import EncryptedChunk
 
 
 class GenerationCoordinatorError(RuntimeError):
@@ -246,7 +247,7 @@ class GenerationCoordinator:
             self._state = CoordinatorState.ACTIVE
             return self._active
 
-    def accept_verified_chunks(self, chunks: Iterable[object]):
+    def accept_verified_chunks(self, chunks: Iterable[EncryptedChunk]):
         """Append an already-verified chunk batch to the shared active Buffer."""
         with self._lock:
             active = self.get_or_create_open()

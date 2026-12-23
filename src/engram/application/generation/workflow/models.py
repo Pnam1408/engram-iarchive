@@ -21,6 +21,7 @@ class GenerationWorkflowStage(StrEnum):
     SHARD_COMMITMENT = "shard_commitment"
     SHARD_DISTRIBUTION = "shard_distribution"
     AVAILABILITY_EVALUATION = "availability_evaluation"
+    CHUNK_METADATA_PUBLICATION = "chunk_metadata_publication"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,9 +95,11 @@ class GenerationAvailabilityResult:
         expected_status = (
             GenerationStatus.AVAILABLE
             if count == self.total_shards
-            else GenerationStatus.DEGRADED
-            if count >= self.data_shards
-            else GenerationStatus.LOST
+            else (
+                GenerationStatus.DEGRADED
+                if count >= self.data_shards
+                else GenerationStatus.LOST
+            )
         )
         if self.status is not expected_status:
             raise ValueError(
@@ -129,16 +132,31 @@ class GenerationWorkflowResult:
             raise TypeError("generation_status must be a GenerationStatus")
         if not isinstance(self.completed_stages, tuple):
             raise TypeError("completed_stages must be a tuple")
-        if any(not isinstance(stage, GenerationWorkflowStage) for stage in self.completed_stages):
+        if any(
+            not isinstance(stage, GenerationWorkflowStage)
+            for stage in self.completed_stages
+        ):
             raise TypeError("completed_stages contains an invalid stage")
         if len(set(self.completed_stages)) != len(self.completed_stages):
             raise ValueError("completed_stages must not contain duplicates")
         order = tuple(GenerationWorkflowStage)
-        if tuple(sorted(self.completed_stages, key=order.index)) != self.completed_stages:
+        if (
+            tuple(sorted(self.completed_stages, key=order.index))
+            != self.completed_stages
+        ):
             raise ValueError("completed_stages must follow workflow order")
-        if self.distribution is not None and self.distribution.generation_id != self.generation_id:
+        if (
+            self.distribution is not None
+            and self.distribution.generation_id != self.generation_id
+        ):
             raise ValueError("distribution result belongs to another Generation")
-        if self.availability is not None and self.availability.generation_id != self.generation_id:
+        if (
+            self.availability is not None
+            and self.availability.generation_id != self.generation_id
+        ):
             raise ValueError("availability result belongs to another Generation")
-        if self.availability is not None and self.availability.status is not self.generation_status:
+        if (
+            self.availability is not None
+            and self.availability.status is not self.generation_status
+        ):
             raise ValueError("availability status must match generation_status")

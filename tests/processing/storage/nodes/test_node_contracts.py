@@ -98,6 +98,10 @@ def test_storage_node_client_is_structural_protocol() -> None:
         def identity(self) -> NodeIdentity:
             return NodeIdentity("node-1")
 
+        @property
+        def public_key(self) -> bytes:
+            return b"k" * 32
+
         def store_shard(self, request: StoreShardRequest) -> StoreShardResult:
             raise NotImplementedError
 

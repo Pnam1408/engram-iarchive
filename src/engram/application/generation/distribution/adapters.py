@@ -14,14 +14,14 @@ from engram.metadata.physical.models import (
     PlacementStatus,
     ShardPlacement,
     StorageReceipt,
+    GenerationShard,
 )
-from engram.metadata.physical.services.generation_lifecycle import (
+from engram.metadata.physical.services import (
     GenerationLifecycleService,
-)
-from engram.metadata.physical.services.shard_placement import (
+    GenerationShardService,
+    StorageReceiptService,
     ShardPlacementService,
 )
-from engram.metadata.physical.services.storage_receipt import StorageReceiptService
 
 
 class DistributionMetadataAdapterError(RuntimeError):
@@ -232,7 +232,9 @@ class MetadataGenerationDistributionLifecycle:
     ) -> Generation:
         if not isinstance(generation_id, str) or not generation_id.strip():
             raise ValueError("generation_id must be a non-empty string")
-        if isinstance(expected_updated_at, bool) or not isinstance(expected_updated_at, int):
+        if isinstance(expected_updated_at, bool) or not isinstance(
+            expected_updated_at, int
+        ):
             raise TypeError("expected_updated_at must be an integer timestamp")
 
         current = self._lifecycle.get(generation_id)
@@ -266,3 +268,33 @@ class MetadataGenerationDistributionLifecycle:
                 "Generation distribution transition did not persist STORING"
             )
         return persisted
+
+
+class MetadataGenerationDistributionReader:
+    """Implement ``DistributionGenerationReaderPort``"""
+
+    def __init__(
+        self,
+        *,
+        database: MetadataDB,
+        lifecycle_service: GenerationLifecycleService,
+        shard_service: GenerationShardService,
+    ) -> None:
+        if database is None:
+            raise TypeError("database is required")
+        if lifecycle_service is None:
+            raise TypeError("lifecycle_service is required")
+        if shard_service is None:
+            raise TypeError("shard_service is required")
+        self._db = database
+        self._lifecycle = lifecycle_service
+        self._shard = shard_service
+
+    def get_generation(self, generation_id: str) -> Generation | None:
+        return self._lifecycle.get(generation_id)
+
+    def get_shard(self, generation_id: str, shard_index: int) -> GenerationShard | None:
+        return self._shard.get_shard(generation_id, shard_index)
+
+    def list_shards(self, generation_id: str) -> tuple[GenerationShard, ...]:
+        return self._shard.list_shards(generation_id)

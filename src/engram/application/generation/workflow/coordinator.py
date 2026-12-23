@@ -20,6 +20,7 @@ from .ports import (
     GenerationProcessingPort,
     GenerationStateReaderPort,
     ShardDistributionPort,
+    ChunkMetadataPublicationPort,
 )
 
 
@@ -71,12 +72,22 @@ class GenerationWorkflowCoordinator:
         state_reader: GenerationStateReaderPort,
         distribution: ShardDistributionPort,
         availability: GenerationAvailabilityPort,
+        chunk_metadata_publisher: ChunkMetadataPublicationPort,
     ) -> None:
         dependencies = (
-            ("processing", processing, ("finalize_manifest", "encode_generation", "commit_shards")),
+            (
+                "processing",
+                processing,
+                ("finalize_manifest", "encode_generation", "commit_shards"),
+            ),
             ("state_reader", state_reader, ("get_generation",)),
             ("distribution", distribution, ("distribute",)),
             ("availability", availability, ("evaluate",)),
+            (
+                "chunk_metadata_publisher",
+                chunk_metadata_publisher,
+                ("publish",),
+            ),
         )
         for name, dependency, methods in dependencies:
             if dependency is None:
@@ -89,6 +100,7 @@ class GenerationWorkflowCoordinator:
         self._states = state_reader
         self._distribution = distribution
         self._availability = availability
+        self._chunk_metadata_publisher = chunk_metadata_publisher
         self._lock = threading.RLock()
 
     def run(self, generation_id: str) -> GenerationWorkflowResult:
@@ -214,11 +226,7 @@ class GenerationWorkflowCoordinator:
                 GenerationStatus.AVAILABLE,
                 GenerationStatus.LOST,
             }:
-                completed.extend(
-                    (
-                        GenerationWorkflowStage.SHARD_DISTRIBUTION,
-                    )
-                )
+                completed.extend((GenerationWorkflowStage.SHARD_DISTRIBUTION,))
                 # Re-evaluate an already terminal Generation only to confirm the
                 # persisted snapshot still agrees. LOST cannot be resurrected.
                 availability_result = self._availability.evaluate(generation_id)
@@ -230,6 +238,20 @@ class GenerationWorkflowCoordinator:
                     f"Generation {generation_id!r} cannot enter distribution from "
                     f"{generation.status.value!r}"
                 )
+
+            # Publish logical Chunk metadata only after the persisted
+            # Generation has been confirmed AVAILABLE.
+            generation = self._require_generation(generation_id)
+
+            if generation.status is GenerationStatus.AVAILABLE:
+                if generation.completed_at is None:
+                    raise GenerationWorkflowIntegrityError(
+                        "AVAILABLE Generation is missing completed_at"
+                    )
+
+                self._chunk_metadata_publisher.publish(generation)
+
+                completed.append(GenerationWorkflowStage.CHUNK_METADATA_PUBLICATION)
 
             return GenerationWorkflowResult(
                 generation_id=generation_id,

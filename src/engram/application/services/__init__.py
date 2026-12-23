@@ -2,6 +2,7 @@
 
 from .version_commit import (
     VersionCommitCoordinator,
+    PendingVersionCommitError,
     VersionCommitError,
     ObjectNotFoundError,
     VersionHeadConflictError,
@@ -9,10 +10,12 @@ from .version_commit import (
     PhysicalReadinessError,
     MetadataCommitError,
     PhysicalReadinessChecker,
+    PhysicalReadinessEvaluator,
 )
 
 __all__ = [
     "VersionCommitCoordinator",
+    "PendingVersionCommitError",
     "VersionCommitError",
     "ObjectNotFoundError",
     "VersionHeadConflictError",
@@ -20,6 +23,7 @@ __all__ = [
     "PhysicalReadinessError",
     "MetadataCommitError",
     "PhysicalReadinessChecker",
+    "PhysicalReadinessEvaluator",
 ]
 
 from .encrypted_chunk_ingestion import (

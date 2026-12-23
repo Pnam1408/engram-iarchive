@@ -58,7 +58,11 @@ class PendingVersionRepository(BaseRepository):
 
     _STORAGE_TRANSITIONS = {
         PendingStorageStatus.NOT_STARTED: frozenset(
-            {PendingStorageStatus.NOT_STARTED, PendingStorageStatus.IN_PROGRESS}
+            {
+                PendingStorageStatus.NOT_STARTED,
+                PendingStorageStatus.IN_PROGRESS,
+                PendingStorageStatus.READY,
+            }
         ),
         PendingStorageStatus.IN_PROGRESS: frozenset(
             {

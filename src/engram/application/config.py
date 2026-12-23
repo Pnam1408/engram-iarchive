@@ -3,13 +3,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from engram.processing.storage import FilesystemStorageConfig
+from engram.zk.shard_post import ShardPoStCircuitConfig
+
 
 @dataclass(frozen=True, slots=True)
 class ApplicationConfig:
     """Configuration required to construct the current Application foundation."""
 
+    local_storage_config: FilesystemStorageConfig
+    network_circuit_config: ShardPoStCircuitConfig
+
     metadata_path: Path
-    submission_staging_path: Path | None = None
+    generation_buffer_path: Path
+    submission_staging_path: Path
+    verifier_artifact_root: Path
+
+    data_shards: int = 4
+    total_shards: int = 6
 
     def __post_init__(self) -> None:
         if not isinstance(self.metadata_path, (str, Path)):
