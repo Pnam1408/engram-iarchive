@@ -12,6 +12,9 @@ from .models import (
     VersionCandidate,
 )
 
+from .object_pending_state import ObjectPendingState
+from .recovery_context import ObjectRecoveryContext
+
 
 @runtime_checkable
 class ApplicationPort(Protocol):
@@ -28,6 +31,20 @@ class ApplicationPort(Protocol):
             ObjectUpdateContextConsistencyError:
                 If Object Head and Object Chunk Index are inconsistent.
         """
+        ...
+
+    def get_object_pending_state(
+        self,
+        object_id: str,
+    ) -> ObjectPendingState:
+        """Return the authoritative committed/pending lifecycle snapshot."""
+        ...
+
+    def get_object_recovery_context(
+        self,
+        object_id: str,
+    ) -> ObjectRecoveryContext:
+        """Return committed state and verified metadata for active pending recovery."""
         ...
 
     def lookup_chunk_dedup(

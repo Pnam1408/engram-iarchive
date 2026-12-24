@@ -17,3 +17,18 @@ __all__ = [
     "VersionAdmissionReceipt",
     "EncryptedChunkSubmissionReceipt",
 ]
+
+from .object_pending_state import ObjectPendingState, PendingVersionStatusEntry
+from .recovery_context import (
+    ObjectRecoveryContext,
+    PendingVersionRecoveryEntry,
+    RecoverablePendingChunk,
+)
+
+__all__ += [
+    "ObjectPendingState",
+    "PendingVersionStatusEntry",
+    "ObjectRecoveryContext",
+    "PendingVersionRecoveryEntry",
+    "RecoverablePendingChunk",
+]

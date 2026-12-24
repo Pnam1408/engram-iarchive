@@ -50,36 +50,50 @@ class StagedChunkMetadataResolver:
         object_id: str,
         chunk_id: str,
     ) -> ResolvedStagedChunk:
-        """Resolve one chunk from its registered staging submissions.
+        """Resolve one chunk from every currently registered staging source."""
+        sources = self._source_repository.list_sources(object_id, chunk_id)
+        return self.resolve_from_sources(object_id, chunk_id, sources)
 
-        Every registered source is checked. Multiple sources are accepted
-        only when they contain identical record bytes and content hashes.
+    def resolve_from_sources(
+        self,
+        object_id: str,
+        chunk_id: str,
+        sources: tuple,
+    ) -> ResolvedStagedChunk:
+        """Resolve a chunk using an explicitly selected source set.
+
+        This is useful for recovery snapshots that must exclude terminal
+        Pending Versions even when their immutable staging files still exist.
+        Every supplied source is verified and duplicate sources must be
+        byte-for-byte identical.
         """
-        sources = self._source_repository.list_sources(
-            object_id,
-            chunk_id,
-        )
-
-        if not sources:
+        if not isinstance(object_id, str) or not object_id.strip():
+            raise ValueError("object_id must be a non-empty string")
+        if not isinstance(chunk_id, str) or not chunk_id.strip():
+            raise ValueError("chunk_id must be a non-empty string")
+        if not isinstance(sources, tuple) or not sources:
             raise StagedChunkSourceNotFoundError(
-                f"No staging source registered for chunk {chunk_id}"
+                f"No selected staging source registered for chunk {chunk_id}"
             )
 
         resolved: ResolvedStagedChunk | None = None
         canonical_record_bytes: bytes | None = None
 
         for source in sources:
+            if source.object_id != object_id or source.chunk_id != chunk_id:
+                raise StagingIntegrityError(
+                    "Selected PendingChunkSource does not match the requested Object/Chunk"
+                )
+
             staged_chunk = self._staging_service.read_verified_chunk(
                 object_id=source.object_id,
                 version_id=source.source_version_id,
                 chunk_id=source.chunk_id,
             )
-
             if staged_chunk is None:
                 raise StagingIntegrityError(
                     "PendingChunkSource references a missing staged chunk: "
-                    f"object_id={object_id}, "
-                    f"chunk_id={chunk_id}, "
+                    f"object_id={object_id}, chunk_id={chunk_id}, "
                     f"source_version_id={source.source_version_id}"
                 )
 
@@ -87,13 +101,7 @@ class StagedChunkMetadataResolver:
                 staged_chunk.record_bytes,
                 expected_format_version=PAYLOAD_FORMAT_VERSION,
             )
-
-            self._validate_decoded_record(
-                record,
-                object_id,
-                chunk_id,
-            )
-
+            self._validate_decoded_record(record, object_id, chunk_id)
             candidate = ResolvedStagedChunk(
                 record=record,
                 content_hash=staged_chunk.content_hash,
@@ -109,16 +117,14 @@ class StagedChunkMetadataResolver:
                 or staged_chunk.record_bytes != canonical_record_bytes
             ):
                 raise StagedChunkSourceConflictError(
-                    "Registered staging sources contain conflicting "
-                    f"metadata for chunk {chunk_id}"
+                    "Selected staging sources contain conflicting metadata "
+                    f"for chunk {chunk_id}"
                 )
 
         if resolved is None:
-            # Defensive: sources was non-empty, so this should not happen.
             raise StagedChunkMetadataResolutionError(
                 f"Could not resolve chunk {chunk_id}"
             )
-
         return resolved
 
     @staticmethod

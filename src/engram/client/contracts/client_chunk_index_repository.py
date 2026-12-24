@@ -37,6 +37,20 @@ class ClientChunkIndexRepository(Protocol):
     ) -> None:
         ...
 
+    def mark_committed_by_version(
+        self,
+        object_id: str,
+        version_id: str,
+        committed_at: int,
+    ) -> None:
+        """Mark every indexed Chunk originating from a committed Version.
+
+        This must be idempotent and must not change INVALID entries back to
+        COMMITTED. ``committed_at`` is the first-observed commit timestamp
+        available to the Client during reconciliation.
+        """
+        ...
+
     def invalidate_by_version(
         self,
         object_id: str,
