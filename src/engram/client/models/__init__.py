@@ -1,12 +1,23 @@
+from .chunk_resolution_result import ChunkResolutionResult
+from .client_chunk_index_entry import ClientChunkIndexEntry, ClientChunkStatus
+from .client_object_state import ClientObjectState
+from .client_pending_version import ClientPendingVersion
 from .encryption_key import EncryptionKey
 from .logical_update_plan import LogicalUpdatePlan
 from .new_chunk import NewChunk
+from .resolved_chunk_occurrence import ResolvedChunkOccurrence
 from .update_request import UpdateRequest, UpdateStrategyType
 
 __all__ = [
+    "ChunkResolutionResult",
+    "ClientChunkIndexEntry",
+    "ClientChunkStatus",
+    "ClientObjectState",
+    "ClientPendingVersion",
     "EncryptionKey",
     "LogicalUpdatePlan",
     "NewChunk",
+    "ResolvedChunkOccurrence",
     "UpdateRequest",
     "UpdateStrategyType",
 ]
