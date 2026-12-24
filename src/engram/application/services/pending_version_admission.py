@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+from enum import Enum
 from time import time_ns
 from typing import Callable
 
@@ -82,6 +84,17 @@ class AdmissionPersistenceError(VersionAdmissionError):
     """Failed to persist the Pending Version and Pending Head atomically."""
 
 
+class VersionAdmissionStatus(Enum):
+    ADMITTED = "admitted"
+    ALREADY_ADMITTED = "already_admitted"
+
+
+@dataclass(frozen=True, slots=True)
+class VersionAdmissionResult:
+    pending_version: PendingVersion
+    status: VersionAdmissionStatus
+
+
 class VersionAdmissionCoordinator:
     """
     Validates and admits a signed Version Candidate into the Pending chain.
@@ -136,7 +149,9 @@ class VersionAdmissionCoordinator:
         )
         self._pending_heads = pending_head_repository or ObjectPendingHeadRepository(db)
         if chunk_ref_resolver is None:
-            raise TypeError("chunk_ref_resolver is required for Delta semantic validation")
+            raise TypeError(
+                "chunk_ref_resolver is required for Delta semantic validation"
+            )
         self._chunk_ref_resolver = chunk_ref_resolver
         self._delta_applier = delta_applier or DeltaApplier()
 
@@ -147,7 +162,7 @@ class VersionAdmissionCoordinator:
         version: Version,
         delta: VersionDelta,
         submission: StorageSubmission,
-    ) -> PendingVersion:
+    ) -> VersionAdmissionResult:
         """
         Validate and persist a Version Candidate.
 
@@ -165,6 +180,30 @@ class VersionAdmissionCoordinator:
                 raise AdmissionObjectNotFoundError(
                     f"Object {object_id!r} does not exist"
                 )
+
+            # Check if the candidate has been already processed
+            existing = self._pending_versions.get_by_version_id(
+                object_id,
+                version.version_id,
+            )
+
+            if existing is not None:
+                if self._is_exact_retry(
+                    existing=existing,
+                    version=version,
+                    delta=delta,
+                    submission=submission,
+                ):
+                    return VersionAdmissionResult(
+                        pending_version=existing,
+                        status=VersionAdmissionStatus.ALREADY_ADMITTED,
+                    )
+
+                if existing.commit_status not in {
+                    PendingCommitStatus.FAILED,
+                    PendingCommitStatus.CANCELLED,
+                }:
+                    raise PendingVersionAlreadyExistsError(...)
 
             current_pending_head = self._pending_heads.get(object_id)
 
@@ -241,7 +280,9 @@ class VersionAdmissionCoordinator:
                 expected_pending_head=current_pending_head,
             )
 
-            return pending_version
+            return VersionAdmissionResult(
+                pending_version=pending_version, status=VersionAdmissionStatus.ADMITTED
+            )
 
     @staticmethod
     def _validate_input_types(
@@ -520,3 +561,17 @@ class VersionAdmissionCoordinator:
                 "Failed to atomically persist Pending Version "
                 "and Object Pending Head"
             ) from exc
+
+    @staticmethod
+    def _is_exact_retry(
+        *,
+        existing: PendingVersion,
+        version: Version,
+        delta: VersionDelta,
+        submission: StorageSubmission,
+    ) -> bool:
+        return (
+            existing.version == version
+            and existing.delta == delta
+            and existing.storage_submission == submission
+        )

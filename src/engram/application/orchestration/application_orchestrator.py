@@ -17,17 +17,18 @@ from engram.application.services.encrypted_chunk_ingestion import (
     EncryptedChunkIngestionService,
     InvalidEncryptedChunkSubmissionError,
 )
-from engram.application.services.pending_version_admission import (
+from ..services.pending_version_admission import (
     VersionAdmissionCoordinator,
+    VersionAdmissionResult,
 )
-from engram.application.version.lifecycle import (
+from ..version.lifecycle import (
     PendingVersionCommitCoordinator,
     PendingVersionStorageCoordinator,
     PendingVersionFailureCoordinator,
     PendingVersionFailureResult,
 )
 
-from engram.application.ports import (
+from ..ports import (
     EncryptedChunkSubmission,
     VersionCandidate,
 )
@@ -89,7 +90,7 @@ class ApplicationOrchestrator:
     def admit_version(
         self,
         candidate: VersionCandidate,
-    ) -> PendingVersion:
+    ) -> VersionAdmissionResult:
         """Admit a signed Version candidate into the Pending chain."""
 
         if not isinstance(candidate, VersionCandidate):
@@ -152,9 +153,7 @@ class ApplicationOrchestrator:
         if ingestion.forwarded_to_generation:
             lifecycle = self._generation_lifecycle.evaluate_active_generation()
             if lifecycle.sealed and lifecycle.generation_id is not None:
-                generation_processing = self.process_generation(
-                    lifecycle.generation_id
-                )
+                generation_processing = self.process_generation(lifecycle.generation_id)
         else:
             # This includes empty/reuse-only submissions and retries for which
             # the target PendingVersion was already physically READY.

@@ -143,13 +143,15 @@ class InProcessApplicationAdapter(ApplicationPort):
         if not isinstance(candidate, VersionCandidate):
             raise TypeError("candidate must be a VersionCandidate")
 
-        pending = self._context.orchestrator.admit_version(candidate)
+        result = self._context.orchestrator.admit_version(candidate)
+        pending = result.pending_version
 
         return VersionAdmissionReceipt(
             object_id=pending.version.object_id,
             version_id=pending.version.version_id,
             sequence=pending.version.sequence,
             admitted_at=pending.admitted_at,
+            status=result.status,
         )
 
     def submit_encrypted_chunks(

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from engram.application.models.storage_submission import StorageSubmission
+from ..models.storage_submission import StorageSubmission
+from ..services.pending_version_admission import VersionAdmissionStatus
 from engram.metadata.logical.models import (
     Chunk,
     ChunkRef,
@@ -175,6 +176,7 @@ class VersionAdmissionReceipt:
     version_id: str
     sequence: int
     admitted_at: int
+    status: VersionAdmissionStatus
 
 
 @dataclass(frozen=True, slots=True)
