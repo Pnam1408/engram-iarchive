@@ -4,11 +4,18 @@ import threading
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
+import hashlib
 from typing import Callable, Iterable, Protocol
 
 from engram.application.generation.ports import GenerationBufferPort
 from engram.metadata.database import MetadataDB
 from engram.metadata.physical.models import Generation, GenerationStatus
+from engram.metadata.pending.models import (
+    IngestionReceiptStatus,
+    PendingChunkPlacement,
+    SubmissionIngestionReceipt,
+)
+from engram.processing.payload.format import encode_record
 from engram.processing.artifacts import GenerationPayload
 from engram.processing.artifacts import EncryptedChunk
 
@@ -31,6 +38,14 @@ class GenerationSealPendingError(GenerationCoordinatorError):
 
 class GenerationBufferUnavailableError(GenerationCoordinatorError):
     """The active Buffer is not safe to accept writes."""
+
+
+class GenerationIngestionConflictError(GenerationCoordinatorError):
+    """A retry conflicts with an existing receipt or chunk placement."""
+
+
+class GenerationIngestionRecoveryError(GenerationCoordinatorError):
+    """A PREPARED ingestion cannot be safely recovered from its Buffer."""
 
 
 class GenerationBufferFactory(Protocol):
@@ -56,6 +71,28 @@ class ManifestRepositoryPort(Protocol):
     def get(self, generation_id: str): ...
 
 
+class SubmissionIngestionReceiptRepositoryPort(Protocol):
+    def get(self, object_id: str, version_id: str) -> SubmissionIngestionReceipt | None: ...
+    def put(self, receipt: SubmissionIngestionReceipt, batch) -> None: ...
+    def update_status(self, object_id: str, version_id: str, *, status, accepted_at, batch): ...
+
+
+class PendingChunkPlacementRepositoryPort(Protocol):
+    def get(self, object_id: str, chunk_id: str) -> PendingChunkPlacement | None: ...
+    def put(self, placement: PendingChunkPlacement, batch) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationIngestionResult:
+    object_id: str
+    version_id: str
+    generation_id: str | None
+    placements: tuple[PendingChunkPlacement, ...]
+    appended_count: int
+    duplicate_count: int
+    already_accepted: bool
+
+
 class CoordinatorState(StrEnum):
     UNINITIALIZED = "UNINITIALIZED"
     IDLE = "IDLE"
@@ -70,10 +107,10 @@ class ActiveGeneration:
 
 
 class GenerationCoordinator:
-    """Coordinates the single process-wide OPEN Generation and its local Buffer.
+    """Coordinates the shared OPEN Generation and durable ingestion receipts.
 
-    It deliberately does not know Objects' pending versions, VersionDelta,
-    manifest construction, erasure coding, or shard placement.
+    It does not know VersionDelta, manifest construction, erasure coding, or
+    shard distribution. Its ingestion API owns the Buffer/receipt boundary.
     """
 
     def __init__(
@@ -86,6 +123,8 @@ class GenerationCoordinator:
         data_shards: int,
         total_shards: int,
         manifest_repository: ManifestRepositoryPort,
+        ingestion_receipt_repository: SubmissionIngestionReceiptRepositoryPort | None = None,
+        pending_chunk_placement_repository: PendingChunkPlacementRepositoryPort | None = None,
         clock: Callable[[], int] | None = None,
         id_factory: Callable[[], str] | None = None,
     ) -> None:
@@ -113,6 +152,8 @@ class GenerationCoordinator:
         self._lifecycle = lifecycle_service
         self._buffers = buffer_factory
         self._manifests = manifest_repository
+        self._ingestion_receipts = ingestion_receipt_repository
+        self._pending_chunk_placements = pending_chunk_placement_repository
         self._data_shards = data_shards
         self._total_shards = total_shards
         self._clock = clock or (lambda: __import__("time").time_ns() // 1_000_000)
@@ -276,6 +317,253 @@ class GenerationCoordinator:
                     "Active Generation Buffer is not OPEN"
                 )
             return current, snapshot
+
+    def accept_submission(
+        self,
+        *,
+        object_id: str,
+        version_id: str,
+        fingerprint: bytes,
+        chunks: tuple[EncryptedChunk, ...],
+    ) -> GenerationIngestionResult:
+        """Durably accept one submission without appending Object/Chunk twice.
+
+        A PREPARED receipt reserves the Generation before append. If the process
+        stops after the Buffer journal commit, retry inspects that exact Buffer
+        and reconstructs PendingChunkPlacement metadata without appending again.
+        """
+        if self._ingestion_receipts is None or self._pending_chunk_placements is None:
+            raise GenerationCoordinatorError(
+                "Ingestion receipt and placement repositories are required"
+            )
+        if not isinstance(object_id, str) or not object_id:
+            raise ValueError("object_id must be a non-empty string")
+        if not isinstance(version_id, str) or not version_id:
+            raise ValueError("version_id must be a non-empty string")
+        if not isinstance(fingerprint, bytes) or len(fingerprint) != 32:
+            raise ValueError("fingerprint must be a 32-byte SHA-256 digest")
+        if not isinstance(chunks, tuple):
+            raise TypeError("chunks must be a tuple")
+        if any(not isinstance(chunk, EncryptedChunk) for chunk in chunks):
+            raise TypeError("chunks must contain only EncryptedChunk values")
+        if any(chunk.object_id != object_id for chunk in chunks):
+            raise ValueError("all chunks must belong to object_id")
+
+        chunk_ids = tuple(sorted(chunk.chunk_id for chunk in chunks))
+        if len(chunk_ids) != len(set(chunk_ids)):
+            raise ValueError("submission contains duplicate chunk identities")
+        encoded = {
+            chunk.chunk_id: encode_record(chunk)
+            for chunk in chunks
+        }
+        expected = {
+            chunk_id: (hashlib.sha256(raw).digest(), len(raw))
+            for chunk_id, raw in encoded.items()
+        }
+
+        with self._lock:
+            receipt = self._ingestion_receipts.get(object_id, version_id)
+            if receipt is not None:
+                if receipt.fingerprint != fingerprint or receipt.chunk_ids != chunk_ids:
+                    raise GenerationIngestionConflictError(
+                        "Submission retry differs from its persisted ingestion receipt"
+                    )
+                if receipt.status is IngestionReceiptStatus.ACCEPTED:
+                    placements = self._load_and_validate_placements(
+                        object_id, version_id, chunk_ids, expected
+                    )
+                    return GenerationIngestionResult(
+                        object_id=object_id,
+                        version_id=version_id,
+                        generation_id=receipt.generation_id,
+                        placements=placements,
+                        appended_count=0,
+                        duplicate_count=len(chunks),
+                        already_accepted=True,
+                    )
+            else:
+                existing = self._find_existing_placements(
+                    object_id, version_id, chunks, expected
+                )
+                missing = tuple(
+                    chunk for chunk in chunks if chunk.chunk_id not in existing
+                )
+                generation_id = None
+                if missing:
+                    active = self.get_or_create_open()
+                    generation_id = active.generation.generation_id
+                now = self._clock()
+                receipt = SubmissionIngestionReceipt(
+                    object_id=object_id,
+                    version_id=version_id,
+                    fingerprint=fingerprint,
+                    chunk_ids=chunk_ids,
+                    status=(
+                        IngestionReceiptStatus.PREPARED
+                        if missing
+                        else IngestionReceiptStatus.ACCEPTED
+                    ),
+                    created_at=now,
+                    accepted_at=None if missing else now,
+                    generation_id=generation_id,
+                )
+                batch = self._db.batch()
+                self._ingestion_receipts.put(receipt, batch=batch)
+                if not missing:
+                    # Existing placements already prove that every submitted
+                    # chunk was accepted by an earlier ingestion.
+                    batch.commit()
+                    placements = self._load_and_validate_placements(
+                        object_id, version_id, chunk_ids, expected
+                    )
+                    return GenerationIngestionResult(
+                        object_id, version_id, None, placements, 0,
+                        len(chunks), False
+                    )
+                batch.commit()
+
+            # PREPARED receipt: use only its reserved Generation. Never silently
+            # move a retry to the current active Generation.
+            generation_id = receipt.generation_id
+            if generation_id is None:
+                raise GenerationIngestionRecoveryError(
+                    "PREPARED receipt has no reserved Generation"
+                )
+            buffer = self._open_buffer_for_ingestion(generation_id)
+
+            existing_placements = self._find_existing_placements(
+                object_id, version_id, chunks, expected
+            )
+            missing = tuple(
+                chunk for chunk in chunks if chunk.chunk_id not in existing_placements
+            )
+            buffer_records = {
+                chunk.chunk_id: buffer.get_record(object_id, chunk.chunk_id)
+                for chunk in missing
+            }
+            records = {
+                chunk_id: record
+                for chunk_id, record in buffer_records.items()
+                if record is not None
+            }
+            chunks_to_append = tuple(
+                chunk for chunk in missing if chunk.chunk_id not in records
+            )
+
+            appended_count = 0
+            if chunks_to_append:
+                if buffer.state.value != "OPEN":
+                    raise GenerationIngestionRecoveryError(
+                        "Reserved Buffer is sealed but still lacks unplaced records"
+                    )
+                append_result = buffer.append_batch(chunks_to_append)
+                records.update(
+                    (record.chunk_id, record) for record in append_result.records
+                )
+                appended_count = append_result.appended_count
+
+            placements_to_write: list[PendingChunkPlacement] = []
+            for chunk in missing:
+                record = records.get(chunk.chunk_id)
+                if record is None:
+                    raise GenerationIngestionRecoveryError(
+                        f"Cannot recover Buffer record for chunk {chunk.chunk_id}"
+                    )
+                expected_hash, expected_length = expected[chunk.chunk_id]
+                if record.record_hash != expected_hash or record.length != expected_length:
+                    raise GenerationIngestionConflictError(
+                        f"Reserved Buffer record conflicts for chunk {chunk.chunk_id}"
+                    )
+                placements_to_write.append(
+                    PendingChunkPlacement(
+                        object_id=object_id,
+                        chunk_id=chunk.chunk_id,
+                        generation_id=generation_id,
+                        record_id=record.record_id,
+                        record_hash=record.record_hash,
+                        record_length=record.length,
+                        source_version_id=version_id,
+                        created_at=self._clock(),
+                    )
+                )
+
+            now = self._clock()
+            batch = self._db.batch()
+            for placement in placements_to_write:
+                self._pending_chunk_placements.put(placement, batch=batch)
+            self._ingestion_receipts.update_status(
+                object_id,
+                version_id,
+                status=IngestionReceiptStatus.ACCEPTED,
+                accepted_at=now,
+                batch=batch,
+            )
+            batch.commit()
+
+            placements = self._load_and_validate_placements(
+                object_id, version_id, chunk_ids, expected
+            )
+            return GenerationIngestionResult(
+                object_id=object_id,
+                version_id=version_id,
+                generation_id=generation_id,
+                placements=placements,
+                appended_count=appended_count,
+                duplicate_count=len(chunks) - appended_count,
+                already_accepted=False,
+            )
+
+    def _find_existing_placements(
+        self, object_id: str, version_id: str, chunks: tuple[EncryptedChunk, ...],
+        expected: dict[str, tuple[bytes, int]],
+    ) -> dict[str, PendingChunkPlacement]:
+        found: dict[str, PendingChunkPlacement] = {}
+        for chunk in chunks:
+            placement = self._pending_chunk_placements.get(object_id, chunk.chunk_id)
+            if placement is None:
+                continue
+            record_hash, record_length = expected[chunk.chunk_id]
+            if placement.record_hash != record_hash or placement.record_length != record_length:
+                raise GenerationIngestionConflictError(
+                    f"Existing placement conflicts for chunk {chunk.chunk_id}"
+                )
+            found[chunk.chunk_id] = placement
+        return found
+
+    def _load_and_validate_placements(
+        self, object_id: str, version_id: str, chunk_ids: tuple[str, ...],
+        expected: dict[str, tuple[bytes, int]],
+    ) -> tuple[PendingChunkPlacement, ...]:
+        placements: list[PendingChunkPlacement] = []
+        for chunk_id in chunk_ids:
+            placement = self._pending_chunk_placements.get(object_id, chunk_id)
+            if placement is None:
+                raise GenerationIngestionRecoveryError(
+                    f"Accepted receipt is missing placement for chunk {chunk_id}"
+                )
+            record_hash, record_length = expected[chunk_id]
+            if placement.record_hash != record_hash or placement.record_length != record_length:
+                raise GenerationIngestionConflictError(
+                    f"Accepted placement conflicts for chunk {chunk_id}"
+                )
+            placements.append(placement)
+        return tuple(placements)
+
+    def _open_buffer_for_ingestion(self, generation_id: str) -> GenerationBufferPort:
+        if not self._buffers.exists(generation_id):
+            raise GenerationBufferMissingError(
+                f"Reserved Generation {generation_id} has no local Buffer"
+            )
+        buffer = self._buffers.open(generation_id)
+        if buffer.generation_id != generation_id:
+            raise GenerationInvariantError("Buffer factory returned another Generation")
+        if buffer.state.value == "RECOVERY_REQUIRED":
+            buffer.recover()
+        if buffer.state.value not in {"OPEN", "SEALED"}:
+            raise GenerationBufferUnavailableError(
+                f"Reserved Buffer is not readable: {buffer.state.value}"
+            )
+        return buffer
 
     def accept_verified_chunks(self, chunks: Iterable[EncryptedChunk]):
         """Append an already-verified chunk batch to the shared active Buffer."""

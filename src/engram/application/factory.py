@@ -35,6 +35,8 @@ from engram.metadata.pending.repositories import (
     PendingVersionRepository,
     ObjectPendingHeadRepository,
     PendingChunkSourceRepository,
+    SubmissionIngestionReceiptRepository,
+    PendingChunkPlacementRepository,
 )
 from engram.metadata.physical.repositories import (
     GenerationManifestEntryRepository,
@@ -186,6 +188,8 @@ class ApplicationFactory:
             pending_version_repository = PendingVersionRepository(db)
             pending_head_repository = ObjectPendingHeadRepository(db)
             pending_chunk_source_repository = PendingChunkSourceRepository(db)
+            submission_ingestion_receipt_repository = SubmissionIngestionReceiptRepository(db)
+            pending_chunk_placement_repository = PendingChunkPlacementRepository(db)
 
             generation_manifest_entry_repository = GenerationManifestEntryRepository(db)
             generation_repository = GenerationRepository(db)
@@ -345,6 +349,8 @@ class ApplicationFactory:
                 data_shards=config.data_shards,
                 total_shards=config.total_shards,
                 manifest_repository=generation_manifest_repository,
+                ingestion_receipt_repository=submission_ingestion_receipt_repository,
+                pending_chunk_placement_repository=pending_chunk_placement_repository,
             )
 
             generation_coordinator.initialize()

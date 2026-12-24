@@ -248,6 +248,44 @@ class PendingVersionRepository(BaseRepository):
             batch, ColumnFamily.PENDING_VERSIONS, key, self._to_dict(pending)
         )
 
+    def put_or_replace_terminal(self, pending: PendingVersion, batch) -> None:
+        """Persist a new candidate, replacing only a terminal record at its sequence.
+
+        Failure recovery rewinds ObjectPendingHead but retains terminal records for
+        diagnosis. A corrected candidate may therefore reuse that sequence.
+        """
+        if batch is None:
+            raise TypeError("batch is required")
+        if not isinstance(pending, PendingVersion):
+            raise TypeError("pending must be a PendingVersion")
+        object_id = pending.version.object_id
+        sequence = pending.version.sequence
+        current = self.get(object_id, sequence)
+        if current is None:
+            self.put(pending, batch)
+            return
+        if current.commit_status not in {
+            PendingCommitStatus.FAILED,
+            PendingCommitStatus.CANCELLED,
+        }:
+            raise RecordAlreadyExistsError(
+                f"PendingVersion {object_id!r}/{sequence} is not terminal"
+            )
+        existing_by_id = self.get_by_version_id(object_id, pending.version.version_id)
+        if existing_by_id is not None and not (
+            existing_by_id.version.sequence == sequence
+            and existing_by_id.commit_status
+            in {PendingCommitStatus.FAILED, PendingCommitStatus.CANCELLED}
+            and existing_by_id.version == pending.version
+            and existing_by_id.delta == pending.delta
+            and existing_by_id.storage_submission == pending.storage_submission
+        ):
+            raise RecordAlreadyExistsError(
+                f"Pending VersionID {pending.version.version_id!r} already exists"
+            )
+        key = KeyCodec.pending_version_key(object_id, sequence)
+        self._put_batch(batch, ColumnFamily.PENDING_VERSIONS, key, self._to_dict(pending))
+
     def update_status(
         self,
         object_id: str,

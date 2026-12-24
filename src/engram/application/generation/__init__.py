@@ -10,6 +10,9 @@ from .coordinator import (
     GenerationCoordinatorError,
     GenerationInvariantError,
     GenerationSealPendingError,
+    GenerationIngestionConflictError,
+    GenerationIngestionRecoveryError,
+    GenerationIngestionResult,
 )
 from .manager import (
     GenerationBufferIntegrityError,
@@ -35,6 +38,9 @@ __all__ = [
     "GenerationCoordinatorError",
     "GenerationInvariantError",
     "GenerationSealPendingError",
+    "GenerationIngestionConflictError",
+    "GenerationIngestionRecoveryError",
+    "GenerationIngestionResult",
     "GenerationManager",
     "GenerationManagerError",
     "GenerationNotFoundError",

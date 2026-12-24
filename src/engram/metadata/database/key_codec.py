@@ -280,6 +280,32 @@ class KeyCodec:
         ) + cls.encode_string(chunk_id)
 
     # ------------------------------------------------------------------
+    # Submission Ingestion Receipts
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def submission_ingestion_receipt_key(
+        cls,
+        object_id: str,
+        version_id: str,
+    ) -> bytes:
+        """Primary key: ObjectID + VersionID."""
+        return cls.encode_string(object_id) + cls.encode_string(version_id)
+
+    # ------------------------------------------------------------------
+    # Pending Chunk Placements
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def pending_chunk_placement_key(
+        cls,
+        object_id: str,
+        chunk_id: str,
+    ) -> bytes:
+        """Unique key: ObjectID + ChunkID."""
+        return cls.encode_string(object_id) + cls.encode_string(chunk_id)
+
+    # ------------------------------------------------------------------
     # Chunk Catalog
     # ------------------------------------------------------------------
 

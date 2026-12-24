@@ -35,6 +35,8 @@ class ColumnFamily(str, Enum):
 
     PENDING_CHUNK_SOURCES = "pending_chunk_sources"
     PENDING_CHUNK_SOURCE_INDEX = "pending_chunk_source_index"
+    SUBMISSION_INGESTION_RECEIPTS = "submission_ingestion_receipts"
+    PENDING_CHUNK_PLACEMENTS = "pending_chunk_placements"
 
     # Shard Commitment Metadata
     GENERATION_SHARD_COMMITMENTS = "generation_shard_commitments"

@@ -1,6 +1,8 @@
 """Coordinate verification, staging, and ingestion of encrypted chunks."""
 
 from dataclasses import dataclass
+import hashlib
+import json
 from typing import Protocol
 
 from engram.application.coordination import ObjectLockManager
@@ -22,20 +24,21 @@ from engram.metadata.database import MetadataDB
 from engram.metadata.logical.models import VersionDelta
 from engram.metadata.pending.repositories import PendingVersionRepository
 from engram.processing.artifacts import EncryptedChunk
+from engram.processing.payload.format import encode_record
 
 
 class GenerationIngestionPort(Protocol):
-    """Application-facing port for idempotent Generation ingestion."""
+    """Application-facing port for submission-aware idempotent ingestion."""
 
-    def accept_verified_chunks(
+    def accept_submission(
         self,
+        *,
+        object_id: str,
+        version_id: str,
+        fingerprint: bytes,
         chunks: tuple[EncryptedChunk, ...],
     ) -> object:
-        """Accept chunks idempotently; repeated calls must not duplicate work.
-
-        Implementations may return an append/seal outcome for orchestration;
-        callers that only need acceptance may ignore it.
-        """
+        """Accept one verified submission without duplicate chunk appends."""
         ...
 
 
@@ -113,8 +116,8 @@ class EncryptedChunkIngestionService:
 
         if not callable(getattr(lock_manager, "lock_for", None)):
             raise TypeError("lock_manager must provide lock_for()")
-        if not callable(getattr(generation_manager, "accept_verified_chunks", None)):
-            raise TypeError("generation_manager must provide accept_verified_chunks()")
+        if not callable(getattr(generation_manager, "accept_submission", None)):
+            raise TypeError("generation_manager must provide accept_submission()")
 
         self._db = db
         self._root_verifier = root_verifier
@@ -259,35 +262,98 @@ class EncryptedChunkIngestionService:
                     forwarded_to_generation=False,
                 )
 
+            # Every non-READY submission receives a durable ingestion receipt,
+            # including an empty/reuse-only submission. The Generation
+            # Coordinator decides whether any physical append is necessary.
             forwarded = bool(chunks)
-            generation_outcome = None
-            if forwarded:
-                if current.storage_status is PendingStorageStatus.NOT_STARTED:
-                    self._update_status(
-                        delta.object_id,
-                        delta.sequence,
-                        storage_status=PendingStorageStatus.IN_PROGRESS,
-                    )
+            if forwarded and current.storage_status is PendingStorageStatus.NOT_STARTED:
+                self._update_status(
+                    delta.object_id,
+                    delta.sequence,
+                    storage_status=PendingStorageStatus.IN_PROGRESS,
+                )
 
-                try:
-                    generation_outcome = self._generation_manager.accept_verified_chunks(chunks)
-                except Exception as exc:
-                    # Keep IN_PROGRESS: the Generation manager may have
-                    # accepted some/all data before the exception. Retry must
-                    # therefore be idempotent at the Generation boundary.
-                    raise GenerationIngestionError(
-                        "Generation pipeline failed to accept verified chunks"
-                    ) from exc
+            fingerprint = self._submission_fingerprint(delta, submission, chunks)
+            try:
+                generation_outcome = self._generation_manager.accept_submission(
+                    object_id=delta.object_id,
+                    version_id=delta.version_id,
+                    fingerprint=fingerprint,
+                    chunks=chunks,
+                )
+            except Exception as exc:
+                # Keep IN_PROGRESS: the coordinator may have committed its
+                # Buffer append before this caller observed a failure. Its
+                # PREPARED receipt makes the next invocation recoverable.
+                raise GenerationIngestionError(
+                    "Generation pipeline failed to accept encrypted submission"
+                ) from exc
 
             return EncryptedChunkIngestionResult(
                 version_id=delta.version_id,
                 submitted_chunk_ids=submitted_chunk_ids,
-                accepted_chunk_count=len(chunks) if forwarded else 0,
+                accepted_chunk_count=len(chunks),
                 ciphertext_verified=True,
                 availability_satisfied=True,
                 forwarded_to_generation=forwarded,
                 generation_outcome=generation_outcome,
             )
+
+    @staticmethod
+    def _submission_fingerprint(
+        delta: VersionDelta,
+        submission: StorageSubmission,
+        chunks: tuple[EncryptedChunk, ...],
+    ) -> bytes:
+        """Return a stable digest binding the complete admitted upload input.
+
+        The payload format is explicitly versioned. Delta collections and
+        encrypted records are canonicalized so transport ordering cannot turn
+        an otherwise identical retry into a conflict.
+        """
+        records = []
+        for chunk in sorted(chunks, key=lambda item: item.chunk_id):
+            record = encode_record(chunk)
+            records.append(
+                {
+                    "chunk_id": chunk.chunk_id,
+                    "record_hash": hashlib.sha256(record).hexdigest(),
+                    "record_length": len(record),
+                    # This value is staged as logical content metadata but is
+                    # intentionally not part of the physical record encoding.
+                    "plaintext_sha256": chunk.plaintext_sha256,
+                }
+            )
+
+        payload = {
+            "protocol": "ENGRAM-SUBMISSION-INGESTION-FINGERPRINT/1",
+            "object_id": delta.object_id,
+            "version_id": delta.version_id,
+            "sequence": delta.sequence,
+            "created_at": delta.created_at,
+            "added_chunks": [
+                {
+                    "chunk_ref_id": item.chunk_ref_id,
+                    "chunk_id": item.chunk_id,
+                    "order_key": item.order_key,
+                }
+                for item in sorted(delta.added_chunks, key=lambda item: item.chunk_ref_id)
+            ],
+            "removed_chunk_ref_ids": sorted(delta.removed_chunk_ref_ids),
+            "storage_submission": {
+                "version_id": submission.version_id,
+                "encrypted_chunk_root": submission.encrypted_chunk_root.hex(),
+                "signature": submission.signature.hex(),
+            },
+            "records": records,
+        }
+        canonical = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("ascii")
+        return hashlib.sha256(canonical).digest()
 
     def _update_status(
         self,

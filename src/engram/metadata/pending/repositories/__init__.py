@@ -8,3 +8,19 @@ __all__ = [
     "ObjectPendingHeadRepository",
     "PendingChunkSourceRepository",
 ]
+
+from .submission_ingestion_receipts import (
+    SubmissionIngestionReceiptRepository,
+    SubmissionIngestionReceiptConflictError,
+)
+from .pending_chunk_placements import (
+    PendingChunkPlacementRepository,
+    PendingChunkPlacementConflictError,
+)
+
+__all__ += [
+    "SubmissionIngestionReceiptRepository",
+    "SubmissionIngestionReceiptConflictError",
+    "PendingChunkPlacementRepository",
+    "PendingChunkPlacementConflictError",
+]

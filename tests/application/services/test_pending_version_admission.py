@@ -195,11 +195,13 @@ def test_admit_first_version_creates_pending_records(db, admission):
         commitment_service=commitment_service,
     )
 
-    pending = admission.admit(
+    admission_result = admission.admit(
         result.version,
         result.delta,
         submission,
     )
+
+    pending = admission_result.pending_version
 
     assert isinstance(pending, PendingVersion)
     assert pending.version == result.version
@@ -265,11 +267,13 @@ def test_admit_second_version_uses_pending_version_as_parent(db, admission):
         commitment_service=commitment_service,
     )
 
-    pending_second = admission.admit(
+    admission_result = admission.admit(
         second.version,
         second.delta,
         second_submission,
     )
+
+    pending_second = admission_result.pending_version
 
     assert pending_second.version == second.version
 
