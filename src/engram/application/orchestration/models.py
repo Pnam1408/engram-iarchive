@@ -6,6 +6,7 @@ from engram.application.services.encrypted_chunk_ingestion import (
     EncryptedChunkIngestionResult,
 )
 from engram.application.generation.workflow import GenerationWorkflowResult
+from engram.application.generation.lifecycle import GenerationLifecycleResult
 from engram.application.version.lifecycle import (
     PendingVersionCommitResult,
     PendingVersionStorageResult,
@@ -21,7 +22,19 @@ class ObjectReconciliationResult:
 @dataclass(frozen=True, slots=True)
 class ApplicationIngestionResult:
     ingestion: EncryptedChunkIngestionResult
+    lifecycle: GenerationLifecycleResult | None = None
+    generation_processing: GenerationProcessingResult | None = None
     reconciliation: ObjectReconciliationResult | None = None
+
+    def __post_init__(self) -> None:
+        if self.generation_processing is not None and self.lifecycle is None:
+            raise ValueError(
+                "generation_processing requires a Generation lifecycle result"
+            )
+        if self.reconciliation is not None and self.ingestion.forwarded_to_generation:
+            raise ValueError(
+                "direct Object reconciliation is not used after Generation forwarding"
+            )
 
 
 @dataclass(frozen=True, slots=True)

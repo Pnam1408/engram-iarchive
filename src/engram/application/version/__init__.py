@@ -8,6 +8,11 @@ from .lifecycle import (
     PendingVersionStorageError,
     PendingVersionStorageIntegrityError,
     PendingVersionStorageObjectNotFoundError,
+    PendingVersionFailureCoordinator,
+    PendingVersionFailureError,
+    PendingVersionFailureIntegrityError,
+    PendingVersionFailureReason,
+    PendingVersionFailureResult,
 )
 
 __all__ = [
@@ -17,4 +22,9 @@ __all__ = [
     "PendingVersionStorageError",
     "PendingVersionStorageIntegrityError",
     "PendingVersionStorageObjectNotFoundError",
+    "PendingVersionFailureCoordinator",
+    "PendingVersionFailureError",
+    "PendingVersionFailureIntegrityError",
+    "PendingVersionFailureReason",
+    "PendingVersionFailureResult",
 ]

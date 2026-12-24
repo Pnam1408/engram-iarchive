@@ -131,6 +131,27 @@ class PendingChunkRegistry:
             source_version_id,
         )
 
+    def stage_unregister_submission(
+        self,
+        object_id: str,
+        source_version_id: str,
+        batch: MetadataBatch,
+    ) -> int:
+        """Stage removal of one submission's pending-source indexes.
+
+        This variant lets failure lifecycle metadata and registry cleanup share
+        one MetadataDB batch. It deliberately does not delete immutable staging
+        files or physical Generation records.
+        """
+        self._validate_non_empty_string(object_id, "object_id")
+        self._validate_non_empty_string(source_version_id, "source_version_id")
+        if batch is None:
+            raise TypeError("batch is required")
+        existing = self._repository.list_by_source(object_id, source_version_id)
+        if existing:
+            self._repository.delete_by_source(object_id, source_version_id, batch)
+        return len(existing)
+
     def unregister_submission(
         self,
         object_id: str,

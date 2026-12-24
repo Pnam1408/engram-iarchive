@@ -206,7 +206,7 @@ def test_stage_writes_complete_manifest(
     )
     manifest = json.loads(manifest_bytes)
 
-    assert manifest["format_version"] == 1
+    assert manifest["format_version"] == 2
     assert manifest["status"] == "COMPLETE"
     assert manifest["object_id"] == delta.object_id
     assert manifest["version_id"] == delta.version_id

@@ -247,6 +247,36 @@ class GenerationCoordinator:
             self._state = CoordinatorState.ACTIVE
             return self._active
 
+    def get_active_buffer_snapshot(self):
+        """Return a verified snapshot of the current OPEN Buffer, if present.
+
+        The returned snapshot is a read-only view. Callers must not access the
+        Buffer instance directly or use this method for a seal-pending Buffer.
+        """
+        with self._lock:
+            self._require_initialized()
+            if self._state is CoordinatorState.SEAL_PENDING:
+                return None
+            if self._active is None:
+                return None
+
+            current = self._generations.get(self._active.generation.generation_id)
+            if current is None or current.status is not GenerationStatus.OPEN:
+                raise GenerationInvariantError(
+                    "Cached active Generation is no longer OPEN"
+                )
+            self._active = ActiveGeneration(current, self._active.buffer)
+            snapshot = self._active.buffer.get_snapshot()
+            if snapshot.generation_id != current.generation_id:
+                raise GenerationInvariantError(
+                    "Active Buffer snapshot belongs to another Generation"
+                )
+            if snapshot.state != "OPEN":
+                raise GenerationBufferUnavailableError(
+                    "Active Generation Buffer is not OPEN"
+                )
+            return current, snapshot
+
     def accept_verified_chunks(self, chunks: Iterable[EncryptedChunk]):
         """Append an already-verified chunk batch to the shared active Buffer."""
         with self._lock:

@@ -47,3 +47,7 @@ __all__ = [
     "GenerationManifestConflictError",
     "GenerationManifestFinalizationResult",
 ]
+
+from .lifecycle import GenerationLifecycleCoordinator, GenerationLifecycleResult
+
+__all__ += ["GenerationLifecycleCoordinator", "GenerationLifecycleResult"]

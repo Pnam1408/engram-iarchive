@@ -32,6 +32,14 @@ from engram.metadata.logical.repositories import (
     ObjectRepository,
     VersionRepository,
 )
+from engram.metadata.logical.services.delta_applier import (
+    DeltaApplier,
+    DeltaApplyError,
+)
+from engram.application.resolution import (
+    VersionChunkRefResolver,
+    VersionChunkRefResolutionError,
+)
 from engram.metadata.pending.repositories.object_pending_heads import (
     ObjectPendingHeadConflictError,
 )
@@ -96,6 +104,8 @@ class VersionAdmissionCoordinator:
         version_repository: VersionRepository | None = None,
         pending_version_repository: PendingVersionRepository | None = None,
         pending_head_repository: ObjectPendingHeadRepository | None = None,
+        chunk_ref_resolver: VersionChunkRefResolver | None = None,
+        delta_applier: DeltaApplier | None = None,
         clock_ms: Callable[[], int] | None = None,
     ) -> None:
         if db is None:
@@ -125,6 +135,10 @@ class VersionAdmissionCoordinator:
             db
         )
         self._pending_heads = pending_head_repository or ObjectPendingHeadRepository(db)
+        if chunk_ref_resolver is None:
+            raise TypeError("chunk_ref_resolver is required for Delta semantic validation")
+        self._chunk_ref_resolver = chunk_ref_resolver
+        self._delta_applier = delta_applier or DeltaApplier()
 
         self._clock_ms = clock_ms or (lambda: time_ns() // 1_000_000)
 
@@ -168,14 +182,24 @@ class VersionAdmissionCoordinator:
                 submission=submission,
             )
 
+            self._validate_delta_semantics(
+                obj=obj,
+                pending_head=current_pending_head,
+                delta=delta,
+            )
+
             self._verify_signatures(
                 version=version,
                 submission=submission,
             )
 
-            if (
-                self._pending_versions.get_by_version_id(object_id, version.version_id)
-                is not None
+            existing_pending = self._pending_versions.get_by_version_id(
+                object_id, version.version_id
+            )
+            if existing_pending is not None and not (
+                existing_pending.version.sequence == version.sequence
+                and existing_pending.commit_status
+                in {PendingCommitStatus.FAILED, PendingCommitStatus.CANCELLED}
             ):
                 raise PendingVersionAlreadyExistsError(
                     f"Version {version.version_id!r} is already pending"
@@ -383,6 +407,47 @@ class VersionAdmissionCoordinator:
                 "Version delta_root does not match the supplied Delta"
             )
 
+    def _validate_delta_semantics(
+        self,
+        *,
+        obj: Object,
+        pending_head: ObjectPendingHead | None,
+        delta: VersionDelta,
+    ) -> None:
+        """Apply the candidate Delta to its actual parent ChunkRef state.
+
+        The base state is the latest committed Head when there is no Pending
+        chain, otherwise it is the fully resolved state at the current Pending
+        Head. This validates operations such as removing an unknown ChunkRef
+        and reusing an existing OrderKey before the candidate is persisted.
+        """
+        try:
+            if pending_head is not None:
+                resolution = self._chunk_ref_resolver.resolve_pending(
+                    obj.object_id,
+                    pending_head.sequence,
+                )
+                current_refs = resolution.refs
+            elif obj.head_sequence == 0:
+                current_refs = ()
+            else:
+                resolution = self._chunk_ref_resolver.resolve_committed(
+                    obj.object_id,
+                    obj.head_sequence,
+                )
+                current_refs = resolution.refs
+        except VersionChunkRefResolutionError as exc:
+            raise PendingChainCorruptionError(
+                "Unable to resolve the current ChunkRef state for Delta validation"
+            ) from exc
+
+        try:
+            self._delta_applier.apply(current_refs, delta)
+        except DeltaApplyError as exc:
+            raise InvalidVersionCandidateError(
+                f"VersionDelta is not applicable to its parent state: {exc}"
+            ) from exc
+
     def _verify_signatures(
         self,
         *,
@@ -429,7 +494,7 @@ class VersionAdmissionCoordinator:
     ) -> None:
         try:
             with self._db.batch() as batch:
-                self._pending_versions.put(
+                self._pending_versions.put_or_replace_terminal(
                     pending_version,
                     batch,
                 )

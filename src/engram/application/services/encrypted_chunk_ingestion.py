@@ -52,7 +52,11 @@ class PendingSubmissionMismatchError(EncryptedChunkIngestionError):
 
 
 class InvalidEncryptedChunkSubmissionError(EncryptedChunkIngestionError):
-    """Uploaded encrypted chunks do not match the signed commitment."""
+    """First-time ciphertext does not match the signed commitment."""
+
+
+class ConflictingEncryptedChunkRetryError(EncryptedChunkIngestionError):
+    """A retry conflicts with a submission that was already verified."""
 
 
 class ChunkAvailabilityError(EncryptedChunkIngestionError):
@@ -192,8 +196,13 @@ class EncryptedChunkIngestionService:
                         delta.sequence,
                         ciphertext_status=CiphertextStatus.INVALID,
                     )
-                raise InvalidEncryptedChunkSubmissionError(
-                    "Encrypted chunks do not match StorageSubmission commitment"
+                    raise InvalidEncryptedChunkSubmissionError(
+                        "Encrypted chunks do not match StorageSubmission commitment"
+                    )
+                # A bad retry must not invalidate a submission whose ciphertext
+                # was already verified and durably staged.
+                raise ConflictingEncryptedChunkRetryError(
+                    "Retry ciphertext conflicts with the already verified submission"
                 )
 
             # stage() verifies existing finalized data on retry, so it is safe

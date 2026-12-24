@@ -12,7 +12,9 @@ from engram.application.verification import (
     StorageSubmissionVerifier,
     VersionSignatureVerifier,
 )
+from engram.application.resolution import VersionChunkRefResolver
 from engram.commitment.version import VersionCommitmentService
+from engram.commitment.snapshot import SnapshotCommitmentService
 from engram.metadata.database import MetadataDB
 from engram.metadata.logical.models import (
     Object,
@@ -22,10 +24,18 @@ from engram.metadata.logical.repositories import (
     ObjectRepository,
     VersionRepository,
     VersionDeltaRepository,
+    ObjectChunkIndexRepository,
+    ChunkRepository,
+    CheckpointRepository,
+    CheckpointEntryRepository,
 )
 from engram.metadata.logical.services import (
     Ed25519VersionSigner,
     VersionBuilder,
+    DeltaApplier,
+    ObjectChunkIndexRebuilder,
+    CheckpointService,
+    CheckpointBuilder,
 )
 from engram.application.models import (
     ObjectPendingHead,
@@ -50,21 +60,70 @@ def db(tmp_path):
 @pytest.fixture
 def admission(db):
     commitment_service = VersionCommitmentService()
+    checkpoint_commitment_service = SnapshotCommitmentService()
+    object_repo = ObjectRepository(db)
+    version_repo = VersionRepository(db)
+    delta_repo = VersionDeltaRepository(db)
+    chunk_repo = ChunkRepository(db)
+    pending_version_repo = PendingVersionRepository(db)
+    pending_head_repo = ObjectPendingHeadRepository(db)
+    index_repo = ObjectChunkIndexRepository(db)
+    checkpoint_repo = CheckpointRepository(db)
+    checkpoint_entries_repo = CheckpointEntryRepository(db)
+
+    checkpoint_service = CheckpointService(
+        objects=object_repo,
+        versions=version_repo,
+        index=index_repo,
+        checkpoints=checkpoint_repo,
+        entries=checkpoint_entries_repo,
+        chunks=chunk_repo,
+        builder=CheckpointBuilder(checkpoint_commitment_service),
+        commitment=checkpoint_commitment_service,
+    )
+
+    delta_applier = DeltaApplier()
+
+    rebuilder = ObjectChunkIndexRebuilder(
+        objects=object_repo,
+        versions=version_repo,
+        deltas=delta_repo,
+        chunks=chunk_repo,
+        index=index_repo,
+        checkpoints=checkpoint_repo,
+        checkpoint_service=checkpoint_service,
+        commitment_service=commitment_service,
+        delta_applier=delta_applier,
+    )
+
+    resolver = VersionChunkRefResolver(
+        objects=object_repo,
+        versions=version_repo,
+        index=index_repo,
+        chunks=chunk_repo,
+        rebuilder=rebuilder,
+        pending_versions=pending_version_repo,
+        pending_heads=pending_head_repo,
+        commitment_service=commitment_service,
+        delta_applier=delta_applier,
+    )
 
     return VersionAdmissionCoordinator(
         db,
         lock_manager=ObjectLockManager(),
         commitment_service=commitment_service,
-        object_repository=ObjectRepository(db),
-        version_repository=VersionRepository(db),
-        pending_version_repository=PendingVersionRepository(db),
-        pending_head_repository=ObjectPendingHeadRepository(db),
+        object_repository=object_repo,
+        version_repository=version_repo,
+        pending_version_repository=pending_version_repo,
+        pending_head_repository=pending_head_repo,
         version_signature_verifier=VersionSignatureVerifier(
             commitment_service=commitment_service,
         ),
         storage_submission_verifier=StorageSubmissionVerifier(
             commitment_service=commitment_service,
         ),
+        delta_applier=delta_applier,
+        chunk_ref_resolver=resolver,
         clock_ms=lambda: 1000,
     )
 

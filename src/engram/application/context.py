@@ -7,6 +7,7 @@ from engram.application.generation.availability.service import (
     GenerationAvailabilityService,
 )
 from engram.application.generation.coordinator import GenerationCoordinator
+from engram.application.generation.lifecycle import GenerationLifecycleCoordinator
 from engram.application.generation.distribution.service import ShardDistributionService
 from engram.application.generation.manager import GenerationManager
 from engram.application.generation.workflow.coordinator import (
@@ -28,6 +29,7 @@ from .services.encrypted_chunk_ingestion import EncryptedChunkIngestionService
 from .version.lifecycle import (
     PendingVersionStorageCoordinator,
     PendingVersionCommitCoordinator,
+    PendingVersionFailureCoordinator,
 )
 from .verification import VersionSignatureVerifier
 from .verification import StorageSubmissionVerifier
@@ -55,8 +57,10 @@ class ApplicationContext:
     version_commit: VersionCommitCoordinator
     pending_version_storage: PendingVersionStorageCoordinator
     pending_version_commit: PendingVersionCommitCoordinator
+    pending_version_failure: PendingVersionFailureCoordinator
 
     generation_coordinator: GenerationCoordinator
+    generation_lifecycle: GenerationLifecycleCoordinator
     generation_manager: GenerationManager
     shard_distribution: ShardDistributionService
     generation_availability: GenerationAvailabilityService

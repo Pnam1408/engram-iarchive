@@ -1,3 +1,9 @@
+from .failure_models import PendingVersionFailureReason, PendingVersionFailureResult
+from .failure_coordinator import (
+    PendingVersionFailureCoordinator,
+    PendingVersionFailureError,
+    PendingVersionFailureIntegrityError,
+)
 from .commit_models import PendingVersionCommitResult
 from .commit_coordinator import (
     PendingVersionCommitCoordinator,
@@ -22,6 +28,11 @@ from .storage_coordinator import (
 )
 
 __all__ = [
+    "PendingVersionFailureReason",
+    "PendingVersionFailureResult",
+    "PendingVersionFailureCoordinator",
+    "PendingVersionFailureError",
+    "PendingVersionFailureIntegrityError",
     "PendingVersionCommitResult",
     "PendingVersionCommitCoordinator",
     "PendingVersionCommitCoordinatorError",

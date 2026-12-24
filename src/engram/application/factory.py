@@ -79,6 +79,8 @@ from .generation import (
     GenerationCoordinator,
     GenerationManager,
 )
+from .generation.seal_policy import GenerationSealPolicy
+from .generation.lifecycle import GenerationLifecycleCoordinator
 from .generation.distribution import (
     ShardDistributionService,
     MetadataShardPlacementWriter,
@@ -100,6 +102,7 @@ from .challenge import ChallengeContextBuilder
 from .version.lifecycle import (
     PendingVersionStorageCoordinator,
     PendingVersionCommitCoordinator,
+    PendingVersionFailureCoordinator,
 )
 from .verification import (
     StorageSubmissionVerifier,
@@ -279,6 +282,19 @@ class ApplicationFactory:
 
             object_lock_manager = ObjectLockManager()
 
+            chunk_ref_resolver = VersionChunkRefResolver(
+                objects=object_repository,
+                versions=version_repository,
+                index=index_repository,
+                chunks=chunk_repository,
+                rebuilder=object_rebuilder,
+                pending_versions=pending_version_repository,
+                pending_heads=pending_head_repository,
+                commitment_service=version_commitment_service,
+                delta_applier=delta_applier,
+            )
+
+
             # Application service
             pending_chunk_registry = PendingChunkRegistry(
                 repository=pending_chunk_source_repository,
@@ -307,6 +323,8 @@ class ApplicationFactory:
                 version_signature_verifier=version_signature_verifier,
                 storage_submission_verifier=storage_submission_verifier,
                 lock_manager=object_lock_manager,
+                chunk_ref_resolver=chunk_ref_resolver,
+                delta_applier=delta_applier,
             )
 
             encrypted_chunk_root_verifier = EncryptedChunkRootVerifier(
@@ -317,18 +335,6 @@ class ApplicationFactory:
                 chunk_placement_service=chunk_placement_service,
                 generation_repository=generation_repository,
                 pending_chunk_source_resolver=pending_chunk_source_resolver,
-            )
-
-            chunk_ref_resolver = VersionChunkRefResolver(
-                objects=object_repository,
-                versions=version_repository,
-                index=index_repository,
-                chunks=chunk_repository,
-                rebuilder=object_rebuilder,
-                pending_versions=pending_version_repository,
-                pending_heads=pending_head_repository,
-                commitment_service=version_commitment_service,
-                delta_applier=delta_applier,
             )
 
             generation_coordinator = GenerationCoordinator(
@@ -342,6 +348,11 @@ class ApplicationFactory:
             )
 
             generation_coordinator.initialize()
+
+            generation_lifecycle = GenerationLifecycleCoordinator(
+                generation_coordinator=generation_coordinator,
+                seal_policy=GenerationSealPolicy(config.generation_seal_policy),
+            )
 
             generation_manager = GenerationManager(
                 database=db,
@@ -504,13 +515,24 @@ class ApplicationFactory:
                 lock_manager=object_lock_manager,
             )
 
+            pending_version_failure = PendingVersionFailureCoordinator(
+                db,
+                objects=object_repository,
+                pending_versions=pending_version_repository,
+                pending_heads=pending_head_repository,
+                lock_manager=object_lock_manager,
+                pending_chunk_registry=pending_chunk_registry,
+            )
+
             orchestrator = ApplicationOrchestrator(
                 version_admission=pending_version_admission,
                 encrypted_chunk_ingestion=encrypted_chunk_ingestion,
                 generation_coordinator=generation_coordinator,
+                generation_lifecycle=generation_lifecycle,
                 generation_workflow=generation_workflow,
                 pending_version_storage=pending_version_storage,
                 pending_version_commit=pending_version_commit,
+                pending_version_failure=pending_version_failure,
             )
 
             return ApplicationContext(
@@ -527,7 +549,9 @@ class ApplicationFactory:
                 object_lock_manager=object_lock_manager,
                 pending_version_storage=pending_version_storage,
                 pending_version_commit=pending_version_commit,
+                pending_version_failure=pending_version_failure,
                 generation_coordinator=generation_coordinator,
+                generation_lifecycle=generation_lifecycle,
                 generation_manager=generation_manager,
                 shard_distribution=shard_distribution,
                 generation_availability=generation_availability,

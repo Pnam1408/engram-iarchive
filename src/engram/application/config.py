@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from engram.processing.storage import FilesystemStorageConfig
 from engram.zk.shard_post import ShardPoStCircuitConfig
+from engram.application.generation.seal_policy_models import (
+    GenerationSealPolicyConfig,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,8 +24,19 @@ class ApplicationConfig:
 
     data_shards: int = 4
     total_shards: int = 6
+    generation_seal_policy: GenerationSealPolicyConfig = field(
+        default_factory=lambda: GenerationSealPolicyConfig(
+            max_payload_bytes=64 * 1024 * 1024,
+            max_open_duration_ms=60 * 60 * 1000,
+            max_record_count=10_000,
+        )
+    )
 
     def __post_init__(self) -> None:
+        if not isinstance(self.generation_seal_policy, GenerationSealPolicyConfig):
+            raise TypeError(
+                "generation_seal_policy must be a GenerationSealPolicyConfig"
+            )
         if not isinstance(self.metadata_path, (str, Path)):
             raise TypeError("metadata_path must be a str or Path")
 
