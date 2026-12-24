@@ -5,21 +5,21 @@ import hashlib
 import json
 from typing import Protocol
 
-from engram.application.coordination import ObjectLockManager
-from engram.application.models import (
+from ..coordination import ObjectLockManager
+from ..models import (
     CiphertextStatus,
     PendingCommitStatus,
     PendingStorageStatus,
-    StorageSubmission,
 )
-from engram.application.registry import PendingChunkRegistry
-from engram.application.staging import SubmissionStagingService
-from engram.application.verification.chunk_availability_checker import (
+from ..registry import PendingChunkRegistry
+from ..staging import SubmissionStagingService
+from ..verification.chunk_availability_checker import (
     ChunkAvailabilityChecker,
 )
-from engram.application.verification.encrypted_chunk_root_verifier import (
+from ..verification.encrypted_chunk_root_verifier import (
     EncryptedChunkRootVerifier,
 )
+from engram.contract import StorageSubmission
 from engram.metadata.database import MetadataDB
 from engram.metadata.logical.models import VersionDelta
 from engram.metadata.pending.repositories import PendingVersionRepository
@@ -337,7 +337,9 @@ class EncryptedChunkIngestionService:
                     "chunk_id": item.chunk_id,
                     "order_key": item.order_key,
                 }
-                for item in sorted(delta.added_chunks, key=lambda item: item.chunk_ref_id)
+                for item in sorted(
+                    delta.added_chunks, key=lambda item: item.chunk_ref_id
+                )
             ],
             "removed_chunk_ref_ids": sorted(delta.removed_chunk_ref_ids),
             "storage_submission": {

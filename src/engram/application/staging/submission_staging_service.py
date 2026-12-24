@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from ..models import StorageSubmission
+from engram.contract import StorageSubmission
 from .models import (
     StagedRecord,
     StagedSubmission,

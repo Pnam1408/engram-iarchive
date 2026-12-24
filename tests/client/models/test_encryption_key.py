@@ -1,6 +1,6 @@
 import pytest
 
-from engram.application.models import EncryptionKey
+from engram.client.models import EncryptionKey
 
 
 def test_key_repr_does_not_expose_secret():

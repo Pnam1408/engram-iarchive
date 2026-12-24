@@ -7,13 +7,13 @@ from engram.application.models import (
     CiphertextStatus,
     PendingStorageStatus,
     PendingCommitStatus,
-    StorageSubmission,
 )
-from engram.metadata.database import ColumnFamily, KeyCodec
-from engram.metadata.database.serialization import deserialize
-from engram.metadata.logical.repositories.versions import VersionRepository
-from engram.metadata.logical.repositories.version_deltas import VersionDeltaRepository
-from engram.metadata.repositories import (
+from engram.contract import StorageSubmission
+from ...database import ColumnFamily, KeyCodec
+from ...database.serialization import deserialize
+from ...logical.repositories.versions import VersionRepository
+from ...logical.repositories.version_deltas import VersionDeltaRepository
+from ...repositories import (
     BaseRepository,
     CorruptMetadataError,
     RecordAlreadyExistsError,
@@ -284,7 +284,9 @@ class PendingVersionRepository(BaseRepository):
                 f"Pending VersionID {pending.version.version_id!r} already exists"
             )
         key = KeyCodec.pending_version_key(object_id, sequence)
-        self._put_batch(batch, ColumnFamily.PENDING_VERSIONS, key, self._to_dict(pending))
+        self._put_batch(
+            batch, ColumnFamily.PENDING_VERSIONS, key, self._to_dict(pending)
+        )
 
     def update_status(
         self,
@@ -333,9 +335,7 @@ class PendingVersionRepository(BaseRepository):
         new_storage = (
             current.storage_status if storage_status is None else storage_status
         )
-        new_commit = (
-            current.commit_status if commit_status is None else commit_status
-        )
+        new_commit = current.commit_status if commit_status is None else commit_status
 
         self._validate_transition(
             "ciphertext_status",
@@ -391,16 +391,23 @@ class PendingVersionRepository(BaseRepository):
 
     @staticmethod
     def _validate_cross_state_invariants(ciphertext, storage, commit) -> None:
-        if storage in {
-            PendingStorageStatus.IN_PROGRESS,
-            PendingStorageStatus.READY,
-            PendingStorageStatus.UNRECOVERABLE,
-        } and ciphertext is not CiphertextStatus.VERIFIED:
+        if (
+            storage
+            in {
+                PendingStorageStatus.IN_PROGRESS,
+                PendingStorageStatus.READY,
+                PendingStorageStatus.UNRECOVERABLE,
+            }
+            and ciphertext is not CiphertextStatus.VERIFIED
+        ):
             raise InvalidStateTransitionError(
                 "Storage processing requires verified ciphertext"
             )
 
-        if storage is PendingStorageStatus.READY and ciphertext is not CiphertextStatus.VERIFIED:
+        if (
+            storage is PendingStorageStatus.READY
+            and ciphertext is not CiphertextStatus.VERIFIED
+        ):
             raise InvalidStateTransitionError(
                 "READY storage requires VERIFIED ciphertext"
             )
@@ -413,7 +420,10 @@ class PendingVersionRepository(BaseRepository):
                 "COMMITTED requires VERIFIED ciphertext and READY storage"
             )
 
-        if storage is PendingStorageStatus.UNRECOVERABLE and commit is PendingCommitStatus.COMMITTED:
+        if (
+            storage is PendingStorageStatus.UNRECOVERABLE
+            and commit is PendingCommitStatus.COMMITTED
+        ):
             raise InvalidStateTransitionError(
                 "UNRECOVERABLE storage cannot be committed"
             )

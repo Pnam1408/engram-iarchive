@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from engram.application.models import StorageSubmission
+from engram.contract import StorageSubmission
 from engram.application.staging import (
     InvalidStagingSubmissionError,
     StagingConflictError,

@@ -40,8 +40,8 @@ from engram.metadata.logical.services import (
 from engram.application.models import (
     ObjectPendingHead,
     PendingVersion,
-    StorageSubmission,
 )
+from engram.contract import StorageSubmission
 from engram.metadata.pending.repositories import (
     ObjectPendingHeadRepository,
     PendingVersionRepository,

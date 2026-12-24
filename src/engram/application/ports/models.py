@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..models.storage_submission import StorageSubmission
+from engram.contract.storage_submission import StorageSubmission
 from ..services.pending_version_admission import VersionAdmissionStatus
 from engram.metadata.logical.models import (
     Chunk,

@@ -2,7 +2,7 @@
 
 import hashlib
 
-from engram.application.models import StorageSubmission
+from engram.contract import StorageSubmission
 from engram.commitment.encrypted_chunks import (
     EncryptedChunkCommitmentEntry,
     EncryptedChunkCommitmentService,

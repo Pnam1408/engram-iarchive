@@ -1,5 +1,5 @@
 from engram.metadata.logical.models import Version
-from engram.application.models.storage_submission import StorageSubmission
+from engram.contract import StorageSubmission
 from engram.commitment.version.service import (
     VersionCommitmentService,
 )

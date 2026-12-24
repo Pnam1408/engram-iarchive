@@ -9,7 +9,7 @@ from uuid import uuid4
 from engram.application.generation.coordinator import CoordinatorState
 from engram.application.generation.lifecycle import GenerationLifecycleResult
 from engram.application.generation.seal_policy_models import GenerationSealReason
-from engram.application.models import StorageSubmission
+from engram.contract import StorageSubmission
 from engram.application.orchestration import (
     ApplicationOrchestrator,
     ApplicationOrchestratorError,
@@ -43,7 +43,9 @@ class FakeGenerationCoordinator:
     def __init__(self, state=CoordinatorState.ACTIVE, pending_id=None):
         self.state = state
         self.seal_pending_generation_id = pending_id
-        self.active_generation_id = "open-generation" if state is CoordinatorState.ACTIVE else None
+        self.active_generation_id = (
+            "open-generation" if state is CoordinatorState.ACTIVE else None
+        )
 
 
 class FakeIngestion:
@@ -91,7 +93,9 @@ class FakePendingCommit:
         return SimpleNamespace(object_id=object_id)
 
 
-def make_orchestrator(*, ingestion_result=None, lifecycle=None, state=None, workflow=None):
+def make_orchestrator(
+    *, ingestion_result=None, lifecycle=None, state=None, workflow=None
+):
     lifecycle = lifecycle or FakeLifecycle()
     generation = state or FakeGenerationCoordinator()
     workflow = workflow or FakeWorkflow()

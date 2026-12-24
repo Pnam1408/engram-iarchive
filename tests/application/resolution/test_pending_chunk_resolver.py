@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from engram.application.models import StorageSubmission
+from engram.contract import StorageSubmission
 from engram.application.staging import SubmissionStagingService
 from engram.application.resolution.pending_chunk_source_resolver import (
     PendingChunkSourceResolver,

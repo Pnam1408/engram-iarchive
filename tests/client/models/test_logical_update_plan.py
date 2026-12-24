@@ -1,6 +1,6 @@
 import pytest
 
-from engram.application.models import LogicalUpdatePlan
+from engram.client.models import LogicalUpdatePlan
 
 
 def test_rejects_mismatched_version_delta():

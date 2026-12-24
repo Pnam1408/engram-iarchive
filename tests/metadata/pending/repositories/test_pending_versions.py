@@ -7,8 +7,8 @@ from engram.application.models import (
     CiphertextStatus,
     PendingStorageStatus,
     PendingCommitStatus,
-    StorageSubmission,
 )
+from engram.contract import StorageSubmission
 from engram.application.models.object_pending_head import ObjectPendingHead
 from engram.metadata.database import ColumnFamily, KeyCodec, MetadataDB
 from engram.metadata.database.serialization import serialize

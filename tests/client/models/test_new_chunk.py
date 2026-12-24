@@ -2,10 +2,9 @@ import hashlib
 import uuid
 import pytest
 
-from engram.application.models import NewChunk
+from engram.client.models import NewChunk
 from engram.metadata.logical.models import Chunk as LogicalChunk
 from engram.processing.artifacts import Chunk as ProcessingChunk
-
 
 
 def make_pair(data=b"sample"):

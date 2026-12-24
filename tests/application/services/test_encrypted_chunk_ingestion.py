@@ -11,8 +11,8 @@ from engram.application.models import (
     CiphertextStatus,
     PendingStorageStatus,
     PendingVersion,
-    StorageSubmission,
 )
+from engram.contract import StorageSubmission
 from engram.application.services.encrypted_chunk_ingestion import (
     EncryptedChunkIngestionService,
     GenerationIngestionError,

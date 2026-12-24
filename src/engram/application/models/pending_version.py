@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from engram.metadata.logical.models import Version, VersionDelta
-from .storage_submission import StorageSubmission
+from engram.contract.storage_submission import StorageSubmission
 
 
 class CiphertextStatus(str, Enum):
@@ -46,8 +46,16 @@ class PendingVersion:
         if not isinstance(self.storage_submission, StorageSubmission):
             raise TypeError("storage_submission must be a StorageSubmission")
 
-        identity = (self.version.object_id, self.version.version_id, self.version.sequence)
-        delta_identity = (self.delta.object_id, self.delta.version_id, self.delta.sequence)
+        identity = (
+            self.version.object_id,
+            self.version.version_id,
+            self.version.sequence,
+        )
+        delta_identity = (
+            self.delta.object_id,
+            self.delta.version_id,
+            self.delta.sequence,
+        )
         if identity != delta_identity:
             raise ValueError("Version and Delta identity/sequence must match")
         if self.storage_submission.version_id != self.version.version_id:

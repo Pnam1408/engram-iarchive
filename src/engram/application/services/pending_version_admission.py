@@ -5,20 +5,19 @@ from enum import Enum
 from time import time_ns
 from typing import Callable
 
-from engram.application.coordination.object_lock_manager import (
+from ..coordination.object_lock_manager import (
     ObjectLockManager,
 )
-from engram.application.models import (
+from ..models import (
     PendingVersion,
     ObjectPendingHead,
-    StorageSubmission,
     PendingCommitStatus,
 )
 from engram.metadata.pending.repositories import (
     PendingVersionRepository,
     ObjectPendingHeadRepository,
 )
-from engram.application.verification import (
+from ..verification import (
     VersionSignatureVerifier,
     StorageSubmissionVerifier,
 )
@@ -38,7 +37,7 @@ from engram.metadata.logical.services.delta_applier import (
     DeltaApplier,
     DeltaApplyError,
 )
-from engram.application.resolution import (
+from ..resolution import (
     VersionChunkRefResolver,
     VersionChunkRefResolutionError,
 )
@@ -46,6 +45,7 @@ from engram.metadata.pending.repositories.object_pending_heads import (
     ObjectPendingHeadConflictError,
 )
 from engram.metadata.repositories.errors import RecordAlreadyExistsError
+from engram.contract import StorageSubmission
 
 
 class VersionAdmissionError(Exception):

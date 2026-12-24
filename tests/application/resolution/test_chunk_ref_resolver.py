@@ -6,8 +6,8 @@ import pytest
 from engram.application.models import (
     PendingVersion,
     PendingCommitStatus,
-    StorageSubmission,
 )
+from engram.contract import StorageSubmission
 from engram.application.models.object_pending_head import ObjectPendingHead
 from engram.application.resolution.version_chunk_ref_resolver import (
     ChunkRefResolutionSource,
