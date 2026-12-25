@@ -29,3 +29,18 @@ class ClientPersistenceLockManager:
                 lock = RLock()
                 self._locks[object_id] = lock
             return lock
+
+
+_MANAGER_INIT_LOCK = RLock()
+
+
+def shared_client_persistence_lock_manager(db) -> ClientPersistenceLockManager:
+    """Return the process-local persistence lock manager attached to one DB."""
+    with _MANAGER_INIT_LOCK:
+        manager = getattr(db, "_client_persistence_lock_manager", None)
+        if manager is None:
+            manager = ClientPersistenceLockManager()
+            setattr(db, "_client_persistence_lock_manager", manager)
+        if not isinstance(manager, ClientPersistenceLockManager):
+            raise TypeError("MetadataDB has an invalid Client persistence lock manager")
+        return manager

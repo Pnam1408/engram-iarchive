@@ -5,7 +5,10 @@ from threading import RLock
 from engram.client.contracts.client_state_repository import (
     ClientStateRepositoryConflict,
 )
-from engram.client.infrastructure.coordination import ClientPersistenceLockManager
+from engram.client.infrastructure.coordination import (
+    ClientPersistenceLockManager,
+    shared_client_persistence_lock_manager,
+)
 from engram.client.models import ClientObjectState, ClientPendingVersion
 from engram.metadata.database import ColumnFamily, KeyCodec, MetadataDB
 from engram.metadata.database.serialization import (
@@ -49,15 +52,9 @@ class RocksDBClientStateRepository:
         if lock_manager is not None:
             self.lock_manager = lock_manager
         else:
-            # Repositories sharing one MetadataDB object must also share the
-            # same lock manager; otherwise two repository instances could race
-            # between the revision read and the batch write.
-            with _LOCK_MANAGER_INIT:
-                shared = getattr(db, "_client_persistence_lock_manager", None)
-                if shared is None:
-                    shared = ClientPersistenceLockManager()
-                    setattr(db, "_client_persistence_lock_manager", shared)
-                self.lock_manager = shared
+            # State and Chunk Index repositories share one lock manager for
+            # this Client MetadataDB, including across repository instances.
+            self.lock_manager = shared_client_persistence_lock_manager(db)
 
     @staticmethod
     def _version_to_dict(version: Version | None) -> dict | None:

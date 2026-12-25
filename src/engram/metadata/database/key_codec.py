@@ -371,6 +371,23 @@ class KeyCodec:
         )
 
     # ------------------------------------------------------------------
+    # Client-local Chunk Version Index
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def client_chunk_version_prefix(cls, object_id: str, version_id: str) -> bytes:
+        return cls.encode_string(object_id) + cls.encode_string(version_id)
+
+    @classmethod
+    def client_chunk_version_key(
+        cls, object_id: str, version_id: str, chunk_id: str
+    ) -> bytes:
+        return (
+            cls.client_chunk_version_prefix(object_id, version_id)
+            + cls.encode_string(chunk_id)
+        )
+
+    # ------------------------------------------------------------------
     # Checkpoint
     # ------------------------------------------------------------------
 

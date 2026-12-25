@@ -14,8 +14,9 @@ class ClientChunkIndexRepository(Protocol):
     ) -> ClientChunkIndexEntry | None:
         """Return reusable PENDING/COMMITTED entries, never INVALID entries.
 
-        INVALID is terminal: no method may transition an INVALID entry back to
-        PENDING or COMMITTED. Conflicting immutable identity metadata for an
+        INVALID and COMMITTED are terminal lifecycle states: no method may
+        transition either one back to PENDING or transition INVALID to COMMITTED.
+        Conflicting immutable identity metadata for an
         existing (object_id, chunk_id) must raise an implementation error rather
         than silently overwrite the existing record.
         """
@@ -69,5 +70,6 @@ class ClientChunkIndexRepository(Protocol):
         """Make entries originating from a failed/cancelled Version non-reusable.
 
         INVALID is terminal and must remain excluded from all lookup methods.
+        COMMITTED entries are not revoked by a stale invalidation replay.
         """
         ...

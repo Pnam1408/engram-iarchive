@@ -40,6 +40,9 @@ class ColumnFamily(str, Enum):
 
     # Client-local Metadata (stored in a separate Client MetadataDB)
     CLIENT_OBJECT_STATES = "client_object_states"
+    CLIENT_CHUNK_INDEX = "client_chunk_index"
+    CLIENT_CHUNK_DEDUP_INDEX = "client_chunk_dedup_index"
+    CLIENT_CHUNK_VERSION_INDEX = "client_chunk_version_index"
 
     # Shard Commitment Metadata
     GENERATION_SHARD_COMMITMENTS = "generation_shard_commitments"
