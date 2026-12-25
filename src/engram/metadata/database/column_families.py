@@ -38,6 +38,9 @@ class ColumnFamily(str, Enum):
     SUBMISSION_INGESTION_RECEIPTS = "submission_ingestion_receipts"
     PENDING_CHUNK_PLACEMENTS = "pending_chunk_placements"
 
+    # Client-local Metadata (stored in a separate Client MetadataDB)
+    CLIENT_OBJECT_STATES = "client_object_states"
+
     # Shard Commitment Metadata
     GENERATION_SHARD_COMMITMENTS = "generation_shard_commitments"
     GENERATION_SHARD_COMMITMENT_ENTRIES = "generation_shard_commitment_entries"

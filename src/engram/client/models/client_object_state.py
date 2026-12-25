@@ -13,6 +13,7 @@ class ClientObjectState:
     committed_head_version: Version | None
     committed_chunk_refs: tuple[ChunkRef, ...]
     pending_versions: tuple[ClientPendingVersion, ...]
+    revision: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.object_id, str):
@@ -29,6 +30,11 @@ class ClientObjectState:
         if not isinstance(self.pending_versions, tuple):
             raise TypeError("pending_versions must be a tuple")
 
+        if isinstance(self.revision, bool) or not isinstance(self.revision, int):
+            raise TypeError("revision must be an integer")
+        if self.revision < 0:
+            raise ValueError("revision must be non-negative")
+
         self._validate_chunk_refs(self.committed_chunk_refs, "committed_chunk_refs")
 
         committed_sequence = (
@@ -41,24 +47,34 @@ class ClientObjectState:
 
         for index, pending in enumerate(self.pending_versions):
             if not isinstance(pending, ClientPendingVersion):
-                raise TypeError("pending_versions must contain ClientPendingVersion instances")
+                raise TypeError(
+                    "pending_versions must contain ClientPendingVersion instances"
+                )
 
             if (
                 previous_accepted_at is not None
                 and pending.accepted_at < previous_accepted_at
             ):
-                raise ValueError("pending Version acceptance timestamps must be non-decreasing")
+                raise ValueError(
+                    "pending Version acceptance timestamps must be non-decreasing"
+                )
 
             version = pending.version
             if version.object_id != self.object_id:
                 raise ValueError("pending Version belongs to another Object")
             expected_sequence = committed_sequence + index + 1
             if version.sequence != expected_sequence:
-                raise ValueError("pending Version sequences must be contiguous after committed head")
+                raise ValueError(
+                    "pending Version sequences must be contiguous after committed head"
+                )
 
-            expected_parent_id = previous_version.version_id if previous_version else None
+            expected_parent_id = (
+                previous_version.version_id if previous_version else None
+            )
             if version.parent_version_id != expected_parent_id:
-                raise ValueError("pending Version parent must reference the preceding logical head")
+                raise ValueError(
+                    "pending Version parent must reference the preceding logical head"
+                )
 
             self._validate_chunk_refs(
                 pending.resulting_chunk_refs,
