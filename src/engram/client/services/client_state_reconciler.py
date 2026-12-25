@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from engram.application.ports.application_port import ApplicationPort
 from engram.client.contracts import (
     ClientChunkIndexRepository,
@@ -18,15 +20,16 @@ class ClientStateReconciliationError(Exception):
 
 
 class ClientStateReconciliationConflict(ClientStateReconciliationError):
-    """Local Client state changed since the reconciliation snapshot was read."""
+    """Local Client state changed while reconciliation was being committed."""
 
 
 class ClientStateReconciler:
     """Reconcile durable Client state with the authoritative Application snapshot.
 
-    All repository mutations are idempotent and the ClientObjectState write is
-    deliberately last. A crash before that write can be recovered by rerunning
-    reconciliation for the same Object.
+    The logical state is committed with CAS before the derived Chunk Index is
+    updated. Index operations are replayed on every reconciliation, including
+    when the logical state already matches the recovery plan. This makes a
+    crash between the state write and index updates recoverable by retry.
     """
 
     def __init__(
@@ -65,14 +68,19 @@ class ClientStateReconciler:
         self._builder = recovery_builder or ClientStateRecoveryBuilder()
         self._locks = lock_manager
 
+    @staticmethod
+    def _same_logical_state(left, right) -> bool:
+        """Compare recovered content without treating repository revision as data."""
+        return replace(left, revision=0) == replace(right, revision=0)
+
     def reconcile(self, object_id: str) -> ClientReconciliationPlan:
         """Rebuild and persist one Object's Client state; safe to retry."""
         if not isinstance(object_id, str) or not object_id:
             raise ValueError("object_id must be a non-empty string")
 
         with self._locks.lock_for(object_id):
-            # Read all authoritative data and build/validate the complete plan
-            # before the first local mutation.
+            # Read the authoritative snapshot and validate the complete plan
+            # before making any local mutation.
             context = self._application.get_object_recovery_context(object_id)
             if context.committed_context.object_id != object_id:
                 raise ClientStateReconciliationError(
@@ -85,20 +93,40 @@ class ClientStateReconciler:
                 )
 
             current_state = self._states.get(object_id)
-            expected_head_id = (
-                current_state.logical_head_version.version_id
-                if current_state is not None
-                and current_state.logical_head_version is not None
-                else None
-            )
+            target_state = plan.object_state
 
-            # Apply terminal transitions before restoring active pending entries.
-            # These operations must be idempotent in the repository implementation.
+            # Commit the logical snapshot first. A CAS/save conflict must happen
+            # before any Chunk Index mutation.
+            try:
+                if current_state is None:
+                    self._states.save(target_state)
+                elif self._same_logical_state(current_state, target_state):
+                    # Preserve the revision actually persisted in the repository.
+                    target_state = replace(
+                        target_state,
+                        revision=current_state.revision,
+                    )
+                else:
+                    target_state = replace(
+                        target_state,
+                        revision=current_state.revision + 1,
+                    )
+                    self._states.replace(
+                        target_state,
+                        expected_revision=current_state.revision,
+                    )
+            except ClientStateRepositoryConflict as exc:
+                raise ClientStateReconciliationConflict(
+                    "Client state changed while reconciliation was being committed"
+                ) from exc
+
+            # Always replay Index operations, even if state already matched.
+            # A previous run may have persisted state and crashed before finishing
+            # these operations. Repository methods must be idempotent.
             for version_id in plan.invalidated_version_ids:
                 self._chunks.invalidate_by_version(object_id, version_id)
 
-            # The lifecycle API currently exposes observation time, not the exact
-            # commit timestamp. Store observed_at as the local first-observed time.
+            # Application currently exposes observation time, not exact commit time.
             for version_id in plan.committed_version_ids:
                 self._chunks.mark_committed_by_version(
                     object_id,
@@ -109,19 +137,7 @@ class ClientStateReconciler:
             for entry in plan.pending_chunk_entries:
                 self._chunks.register_accepted(entry)
 
-            # Persist the logical state last. If a previous attempt already wrote
-            # the same state, skip an unnecessary repository mutation.
-            if current_state is None:
-                self._states.save(plan.object_state)
-            elif current_state != plan.object_state:
-                try:
-                    self._states.replace(
-                        plan.object_state,
-                        expected_head_version_id=expected_head_id,
-                    )
-                except ClientStateRepositoryConflict as exc:
-                    raise ClientStateReconciliationConflict(
-                        "Client state changed while reconciliation was being applied"
-                    ) from exc
-
+            # Return the actual target revision, not the builder's default revision.
+            if target_state is not plan.object_state:
+                plan = replace(plan, object_state=target_state)
             return plan

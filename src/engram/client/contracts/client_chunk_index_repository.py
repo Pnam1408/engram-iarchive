@@ -12,7 +12,13 @@ class ClientChunkIndexRepository(Protocol):
         content_hash: bytes,
         plaintext_size: int,
     ) -> ClientChunkIndexEntry | None:
-        """Return a reusable PENDING/COMMITTED entry, excluding INVALID entries."""
+        """Return reusable PENDING/COMMITTED entries, never INVALID entries.
+
+        INVALID is terminal: no method may transition an INVALID entry back to
+        PENDING or COMMITTED. Conflicting immutable identity metadata for an
+        existing (object_id, chunk_id) must raise an implementation error rather
+        than silently overwrite the existing record.
+        """
         ...
 
     def get_by_chunk_id(
@@ -26,7 +32,11 @@ class ClientChunkIndexRepository(Protocol):
         self,
         entry: ClientChunkIndexEntry,
     ) -> ClientChunkIndexEntry:
-        """Idempotently register a Chunk only after ingestion acceptance."""
+        """Idempotently register a Chunk only after ingestion acceptance.
+
+        Must not resurrect an existing INVALID entry. Re-registering an existing
+        non-INVALID Chunk is allowed only when immutable identity metadata agrees.
+        """
         ...
 
     def mark_committed(
@@ -56,5 +66,8 @@ class ClientChunkIndexRepository(Protocol):
         object_id: str,
         version_id: str,
     ) -> None:
-        """Make entries originating from a failed/cancelled Version non-reusable."""
+        """Make entries originating from a failed/cancelled Version non-reusable.
+
+        INVALID is terminal and must remain excluded from all lookup methods.
+        """
         ...

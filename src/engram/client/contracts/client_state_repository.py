@@ -4,7 +4,7 @@ from engram.client.models import ClientObjectState
 
 
 class ClientStateRepositoryConflict(Exception):
-    """Raised when a ClientObjectState compare-and-swap precondition fails."""
+    """Raised when a ClientObjectState save/CAS precondition fails."""
 
 
 class ClientStateRepository(Protocol):
@@ -14,19 +14,21 @@ class ClientStateRepository(Protocol):
         ...
 
     def save(self, state: ClientObjectState) -> None:
-        """Persist an initial state; implementations should reject accidental overwrite."""
+        """Atomically insert an initial state; reject an existing Object.
+
+        Raise ClientStateRepositoryConflict if a state already exists.
+        """
         ...
 
     def replace(
         self,
         state: ClientObjectState,
-        expected_head_version_id: str | None,
+        expected_revision: int,
     ) -> None:
-        """Atomically replace state if its current logical head matches expectation.
+        """Atomically replace state iff its current revision matches.
 
-        ``expected_head_version_id`` is the current *logical* head (last pending
-        Version when present, otherwise committed head), not necessarily the
-        committed head. Implementations should raise ClientStateRepositoryConflict
-        when this compare-and-swap precondition does not hold.
+        The persisted revision must become ``state.revision``. Implementations
+        must compare and write in one transaction/atomic operation and raise
+        ClientStateRepositoryConflict on a missing row or revision mismatch.
         """
         ...
