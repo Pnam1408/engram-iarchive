@@ -12,11 +12,13 @@ from engram.commitment.encrypted_chunks import (
 def make_entry(
     *,
     chunk_id: str | None = None,
+    content_hash: bytes = b"c" * 32,
     record_hash: bytes = b"a" * 32,
 ) -> EncryptedChunkCommitmentEntry:
     return EncryptedChunkCommitmentEntry(
         object_id="object-A",
         chunk_id=chunk_id or str(uuid4()),
+        content_hash=content_hash,
         record_hash=record_hash,
     )
 

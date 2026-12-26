@@ -4,6 +4,12 @@ from .chunk_resolution_service import (
     ChunkResolutionService,
 )
 from .client_state_reconciler import ClientStateReconciler
+from .submission_preparer import (
+    ClientSubmissionEncryptionError,
+    ClientSubmissionIntegrityError,
+    ClientSubmissionPreparationError,
+    ClientSubmissionPreparer,
+)
 from .logical_update_planner import (
     ClientLogicalUpdatePlanner,
     LogicalHeadMismatchError,
@@ -26,6 +32,10 @@ __all__ = [
     "LogicalUpdateIntegrityError",
     "LogicalUpdatePlanningError",
     "ClientStateReconciler",
+    "ClientSubmissionPreparer",
+    "ClientSubmissionPreparationError",
+    "ClientSubmissionEncryptionError",
+    "ClientSubmissionIntegrityError",
     "ClientStateRecoveryBuilder",
     "PendingChunkRecoveryError",
     "PendingVersionChainRecoveryError",

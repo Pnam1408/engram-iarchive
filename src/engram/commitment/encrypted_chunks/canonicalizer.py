@@ -30,6 +30,7 @@ class EncryptedChunkSetCanonicalizer:
             (
                 encode_string(entry.object_id),
                 encode_uuid(UUID(entry.chunk_id)),
+                encode_raw_bytes(entry.content_hash),
                 encode_raw_bytes(entry.record_hash),
             )
         )

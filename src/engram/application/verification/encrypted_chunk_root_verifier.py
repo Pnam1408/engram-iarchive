@@ -9,6 +9,7 @@ from engram.commitment.encrypted_chunks import (
 )
 from engram.metadata.logical.models import VersionDelta
 from engram.processing.artifacts import EncryptedChunk
+from engram.processing.exceptions import PayloadError
 from engram.processing.payload.format import encode_record
 
 
@@ -66,13 +67,15 @@ class EncryptedChunkRootVerifier:
             try:
                 encoded_record = encode_record(chunk)
                 record_hash = hashlib.sha256(encoded_record).digest()
-            except (TypeError, ValueError, OverflowError):
+                content_hash = bytes.fromhex(chunk.plaintext_sha256)
+            except (PayloadError, TypeError, ValueError, OverflowError):
                 return False
 
             entries.append(
                 EncryptedChunkCommitmentEntry(
                     object_id=chunk.object_id,
                     chunk_id=chunk.chunk_id,
+                    content_hash=content_hash,
                     record_hash=record_hash,
                 )
             )

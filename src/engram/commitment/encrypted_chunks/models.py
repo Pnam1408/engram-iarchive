@@ -8,6 +8,7 @@ class EncryptedChunkCommitmentEntry:
 
     object_id: str
     chunk_id: str
+    content_hash: bytes
     record_hash: bytes
 
     def __post_init__(self) -> None:
@@ -21,6 +22,12 @@ class EncryptedChunkCommitmentEntry:
             UUID(self.chunk_id)
         except ValueError as exc:
             raise ValueError("chunk_id must be a valid UUID") from exc
+
+        if type(self.content_hash) is not bytes:
+            raise TypeError("content_hash must be bytes")
+
+        if len(self.content_hash) != 32:
+            raise ValueError("content_hash must contain exactly 32 bytes")
 
         if type(self.record_hash) is not bytes:
             raise TypeError("record_hash must be bytes")

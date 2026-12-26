@@ -6,6 +6,7 @@ from .client_reconciliation_plan import ClientReconciliationPlan
 from .encryption_key import EncryptionKey
 from .logical_update_plan import LogicalUpdatePlan
 from .new_chunk import NewChunk
+from .prepared_client_submission import PreparedClientSubmission
 from .resolved_chunk_occurrence import ResolvedChunkOccurrence
 from .update_request import UpdateRequest, UpdateStrategyType
 
@@ -19,6 +20,7 @@ __all__ = [
     "EncryptionKey",
     "LogicalUpdatePlan",
     "NewChunk",
+    "PreparedClientSubmission",
     "ResolvedChunkOccurrence",
     "UpdateRequest",
     "UpdateStrategyType",
