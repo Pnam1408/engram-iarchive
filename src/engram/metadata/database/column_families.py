@@ -43,6 +43,8 @@ class ColumnFamily(str, Enum):
     CLIENT_CHUNK_INDEX = "client_chunk_index"
     CLIENT_CHUNK_DEDUP_INDEX = "client_chunk_dedup_index"
     CLIENT_CHUNK_VERSION_INDEX = "client_chunk_version_index"
+    CLIENT_PREPARED_SUBMISSIONS = "client_prepared_submissions"
+    CLIENT_PREPARED_SUBMISSION_INDEX = "client_prepared_submission_index"
 
     # Shard Commitment Metadata
     GENERATION_SHARD_COMMITMENTS = "generation_shard_commitments"

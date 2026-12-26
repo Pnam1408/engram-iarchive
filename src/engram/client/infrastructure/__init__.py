@@ -1,1 +1,1 @@
-"""Client-owned persistence and infrastructure adapters."""
+"""Client-side infrastructure adapters."""

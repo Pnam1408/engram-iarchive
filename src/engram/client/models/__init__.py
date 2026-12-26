@@ -7,6 +7,10 @@ from .encryption_key import EncryptionKey
 from .logical_update_plan import LogicalUpdatePlan
 from .new_chunk import NewChunk
 from .prepared_client_submission import PreparedClientSubmission
+from .prepared_submission_recovery_report import PreparedSubmissionRecoveryReport
+from .prepared_submission_rejection_stage import PreparedSubmissionRejectionStage
+from .prepared_submission_status import PreparedSubmissionStatus
+from .stored_prepared_submission import StoredPreparedSubmission
 from .resolved_chunk_occurrence import ResolvedChunkOccurrence
 from .update_request import UpdateRequest, UpdateStrategyType
 
@@ -21,6 +25,10 @@ __all__ = [
     "LogicalUpdatePlan",
     "NewChunk",
     "PreparedClientSubmission",
+    "PreparedSubmissionRecoveryReport",
+    "PreparedSubmissionRejectionStage",
+    "PreparedSubmissionStatus",
+    "StoredPreparedSubmission",
     "ResolvedChunkOccurrence",
     "UpdateRequest",
     "UpdateStrategyType",
