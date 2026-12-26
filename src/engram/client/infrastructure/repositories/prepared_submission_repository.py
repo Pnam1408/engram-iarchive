@@ -10,6 +10,7 @@ from engram.application.ports.models import (
 )
 from engram.client.contracts.prepared_submission_repository import (
     PreparedSubmissionRepositoryConflict,
+    PreparedSubmissionRepositoryIntegrityError,
 )
 from engram.client.infrastructure.coordination import (
     ClientPersistenceLockManager,
@@ -38,10 +39,6 @@ from engram.metadata.database import (
 )
 from engram.metadata.logical.models import ChunkRef, Version, VersionDelta
 from engram.metadata.repositories import CorruptMetadataError
-
-
-class PreparedSubmissionRepositoryIntegrityError(Exception):
-    """Persisted prepared-submission metadata and filesystem payload disagree."""
 
 
 class RocksDBPreparedSubmissionRepository:
@@ -347,7 +344,7 @@ class RocksDBPreparedSubmissionRepository:
         except Exception as exc:
             if isinstance(exc, PreparedSubmissionRepositoryIntegrityError):
                 raise
-            raise CorruptMetadataError(
+            raise PreparedSubmissionRepositoryIntegrityError(
                 f"Corrupt prepared submission metadata: {exc}"
             ) from exc
 
@@ -575,3 +572,33 @@ class RocksDBPreparedSubmissionRepository:
                 key=lambda item: (item.created_at, item.object_id, item.version_id),
             )
         )
+
+    def list_recovery_identities(self) -> tuple[tuple[str, str], ...]:
+        """List ObjectID/VersionID pairs without opening filesystem payloads.
+
+        Recovery uses this method to compare the RocksDB inventory with the
+        filesystem inventory even when an individual payload is missing or
+        corrupt. Full record and payload validation remains the responsibility
+        of ``get_by_version_id``.
+        """
+        identities: list[tuple[str, str]] = []
+        for key, raw in self.db.iter_prefix(
+            ColumnFamily.CLIENT_PREPARED_SUBMISSIONS, b""
+        ):
+            try:
+                version_id, end = KeyCodec.decode_string(key)
+                value = deserialize(raw)
+                if (
+                    end != len(key)
+                    or not isinstance(value, dict)
+                    or value.get("version_id") != version_id
+                    or not isinstance(value.get("object_id"), str)
+                    or not value["object_id"]
+                ):
+                    raise ValueError("Invalid prepared submission identity")
+                identities.append((value["object_id"], version_id))
+            except Exception as exc:
+                raise CorruptMetadataError(
+                    f"Cannot enumerate prepared submission metadata: {exc}"
+                ) from exc
+        return tuple(sorted(identities))

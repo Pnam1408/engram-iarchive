@@ -312,6 +312,85 @@ class LocalPreparedSubmissionStore:
         """Return a validated manifest without loading ciphertext bytes."""
         return self._read_and_validate_manifest(object_id, version_id)
 
+
+    def scan_bundles(self) -> tuple[tuple[str, str], ...]:
+        """Return identities of structurally valid published bundles.
+
+        This is a metadata-only scan: ciphertext hashes are verified by
+        ``load``. Invalid bundle directories are available separately through
+        ``list_unreadable_bundle_directories``.
+        """
+        identities: list[tuple[str, str]] = []
+        if not self._root.exists():
+            return ()
+        for object_path in self._root.iterdir():
+            if not object_path.is_dir() or object_path.name == self._temporary_root.name:
+                continue
+            for version_path in object_path.iterdir():
+                if not version_path.is_dir():
+                    continue
+                try:
+                    raw = (version_path / self.MANIFEST_FILENAME).read_bytes()
+                    payload = json.loads(raw.decode("utf-8"))
+                    if not isinstance(payload, dict):
+                        continue
+                    object_id = payload.get("object_id")
+                    version_id = payload.get("version_id")
+                    if (
+                        not isinstance(object_id, str)
+                        or not object_id
+                        or not isinstance(version_id, str)
+                        or not version_id
+                        or object_path.name != self._identifier(object_id, "object_id")
+                        or version_path.name != self._identifier(version_id, "version_id")
+                    ):
+                        continue
+                    self._read_and_validate_manifest(object_id, version_id)
+                    self.load(object_id, version_id)
+                    identities.append((object_id, version_id))
+                except Exception:
+                    continue
+        return tuple(sorted(set(identities)))
+
+    def list_unreadable_bundle_directories(self) -> tuple[str, ...]:
+        """List published bundle directories whose manifest cannot be trusted."""
+        unreadable: list[str] = []
+        if not self._root.exists():
+            return ()
+        for object_path in self._root.iterdir():
+            if not object_path.is_dir() or object_path.name == self._temporary_root.name:
+                continue
+            for version_path in object_path.iterdir():
+                if not version_path.is_dir():
+                    continue
+                try:
+                    raw = (version_path / self.MANIFEST_FILENAME).read_bytes()
+                    payload = json.loads(raw.decode("utf-8"))
+                    if not isinstance(payload, dict):
+                        raise ValueError("manifest is not an object")
+                    object_id = payload.get("object_id")
+                    version_id = payload.get("version_id")
+                    if (
+                        not isinstance(object_id, str)
+                        or not isinstance(version_id, str)
+                        or object_path.name != self._identifier(object_id, "object_id")
+                        or version_path.name != self._identifier(version_id, "version_id")
+                    ):
+                        raise ValueError("manifest identity does not match path")
+                    self._read_and_validate_manifest(object_id, version_id)
+                    self.load(object_id, version_id)
+                except Exception:
+                    unreadable.append(f"{object_path.name}/{version_path.name}")
+        return tuple(sorted(unreadable))
+
+    def list_temporary_directories(self) -> tuple[str, ...]:
+        """List temporary write directories without deleting them."""
+        if not self._temporary_root.exists():
+            return ()
+        return tuple(sorted(
+            path.name for path in self._temporary_root.iterdir() if path.is_dir()
+        ))
+
     def exists(self, object_id: str, version_id: str) -> bool:
         return self._final_path(object_id, version_id).is_dir()
 

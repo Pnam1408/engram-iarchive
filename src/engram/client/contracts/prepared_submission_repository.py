@@ -17,6 +17,10 @@ if TYPE_CHECKING:
     from engram.client.models import PreparedClientSubmission
 
 
+class PreparedSubmissionRepositoryIntegrityError(Exception):
+    """Persisted prepared-submission metadata or payload fails integrity checks."""
+
+
 class PreparedSubmissionRepositoryConflict(Exception):
     """Raised when immutable identity or lifecycle CAS preconditions conflict."""
 
@@ -79,6 +83,10 @@ class PreparedSubmissionRepository(Protocol):
         SUBMITTED and RECONCILED require a matching receipt. REJECTED requires
         a rejection stage. RECONCILED and REJECTED are terminal.
         """
+        ...
+
+    def list_recovery_identities(self) -> tuple[tuple[str, str], ...]:
+        """List ObjectID/VersionID pairs without reading filesystem payloads."""
         ...
 
     def list_resumable(

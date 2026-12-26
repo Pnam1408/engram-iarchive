@@ -4,6 +4,15 @@ from .chunk_resolution_service import (
     ChunkResolutionService,
 )
 from .client_state_reconciler import ClientStateReconciler
+from .prepared_submission_recovery_builder import (
+    PreparedSubmissionRecoveryBuilder,
+    PreparedSubmissionRecoveryPlanError,
+)
+from .prepared_submission_recovery_service import (
+    PreparedSubmissionRecoveryError,
+    PreparedSubmissionRecoveryService,
+)
+from .submission_failure_classifier import DefaultSubmissionFailureClassifier
 from .submission_preparer import (
     ClientSubmissionEncryptionError,
     ClientSubmissionIntegrityError,
@@ -24,6 +33,7 @@ from .client_state_recovery_builder import (
 )
 
 __all__ = [
+    "DefaultSubmissionFailureClassifier",
     "ChunkResolutionError",
     "ChunkResolutionIntegrityError",
     "ChunkResolutionService",
@@ -32,6 +42,10 @@ __all__ = [
     "LogicalUpdateIntegrityError",
     "LogicalUpdatePlanningError",
     "ClientStateReconciler",
+    "PreparedSubmissionRecoveryBuilder",
+    "PreparedSubmissionRecoveryPlanError",
+    "PreparedSubmissionRecoveryError",
+    "PreparedSubmissionRecoveryService",
     "ClientSubmissionPreparer",
     "ClientSubmissionPreparationError",
     "ClientSubmissionEncryptionError",

@@ -11,6 +11,12 @@ from .prepared_submission_recovery_report import PreparedSubmissionRecoveryRepor
 from .prepared_submission_rejection_stage import PreparedSubmissionRejectionStage
 from .prepared_submission_status import PreparedSubmissionStatus
 from .stored_prepared_submission import StoredPreparedSubmission
+from .submission_failure_classification import SubmissionFailureClassification
+from .submission_failure_kind import SubmissionFailureKind
+from .submission_operation_stage import SubmissionOperationStage
+from .submission_resume_outcome import SubmissionResumeOutcome
+from .submission_resume_report import SubmissionResumeReport
+from .submission_resume_result import SubmissionResumeResult
 from .resolved_chunk_occurrence import ResolvedChunkOccurrence
 from .update_request import UpdateRequest, UpdateStrategyType
 
@@ -29,6 +35,12 @@ __all__ = [
     "PreparedSubmissionRejectionStage",
     "PreparedSubmissionStatus",
     "StoredPreparedSubmission",
+    "SubmissionFailureClassification",
+    "SubmissionFailureKind",
+    "SubmissionOperationStage",
+    "SubmissionResumeOutcome",
+    "SubmissionResumeReport",
+    "SubmissionResumeResult",
     "ResolvedChunkOccurrence",
     "UpdateRequest",
     "UpdateStrategyType",
