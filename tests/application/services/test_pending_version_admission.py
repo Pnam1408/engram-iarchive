@@ -164,7 +164,9 @@ def build_candidate(
     )
 
     result = VersionBuilder().build(
-        object=obj,
+        object_id=obj.object_id,
+        head_sequence=obj.head_sequence,
+        head_version_id=obj.head_version_id,
         parent_version=parent,
         delta=delta,
         signer=signer,

@@ -167,6 +167,19 @@ class EncryptedChunkSubmission:
         if any(chunk.object_id != self.delta.object_id for chunk in self.chunks):
             raise ValueError("all encrypted chunks must belong to the Delta Object")
 
+        # A submission transports only physical chunks introduced by this
+        # Delta. A subset is intentional: a Delta-added ChunkID may already
+        # be available from committed storage or an earlier pending staging.
+        expected_chunk_ids = {
+            chunk_ref.chunk_id for chunk_ref in self.delta.added_chunks
+        }
+        unexpected_chunk_ids = set(chunk_ids) - expected_chunk_ids
+        if unexpected_chunk_ids:
+            raise ValueError(
+                "chunks must only contain ChunkIDs referenced by "
+                "Delta.added_chunks"
+            )
+
 
 @dataclass(frozen=True, slots=True)
 class VersionAdmissionReceipt:

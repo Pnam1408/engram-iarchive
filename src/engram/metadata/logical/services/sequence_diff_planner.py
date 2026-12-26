@@ -1,5 +1,6 @@
 from array import array
 from collections.abc import Callable
+from dataclasses import dataclass
 from uuid import uuid4
 
 from ..models import (
@@ -26,6 +27,22 @@ class InvalidSequenceError(SequenceDiffError):
 
 class SequenceDiffTooLargeError(SequenceDiffError):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class SequenceDiffPlan:
+    """Delta and complete ChunkRef sequence produced by one diff operation."""
+
+    delta: VersionDelta
+    resulting_chunk_refs: tuple[ChunkRef, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.delta, VersionDelta):
+            raise TypeError("delta must be a VersionDelta")
+        if not isinstance(self.resulting_chunk_refs, tuple):
+            raise TypeError("resulting_chunk_refs must be a tuple")
+        if any(not isinstance(ref, ChunkRef) for ref in self.resulting_chunk_refs):
+            raise TypeError("resulting_chunk_refs must contain only ChunkRef instances")
 
 
 class SequenceDiffPlanner:
@@ -70,7 +87,7 @@ class SequenceDiffPlanner:
         version_id: str,
         sequence: int,
         created_at: int,
-    ) -> VersionDelta:
+    ) -> SequenceDiffPlan:
         self._validate_input(
             current,
             new_chunk_ids,
@@ -116,13 +133,17 @@ class SequenceDiffPlanner:
             if index not in matched_old_indices
         )
 
-        return VersionDelta(
+        delta = VersionDelta(
             object_id=object_id,
             version_id=version_id,
             sequence=sequence,
             added_chunks=added_chunks,
             removed_chunk_ref_ids=removed_ids,
             created_at=created_at,
+        )
+        return SequenceDiffPlan(
+            delta=delta,
+            resulting_chunk_refs=new_chunk_refs,
         )
 
     def _validate_input(

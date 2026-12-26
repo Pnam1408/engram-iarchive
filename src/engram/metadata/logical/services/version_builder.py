@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from ..models import Object, Version, VersionDelta
+from ..models import Version, VersionDelta
 from ..models._validation import validate_non_empty_string
 from ..models.unsigned_version import UnsignedVersion
 
@@ -52,56 +52,57 @@ class VersionBuilder:
     def build(
         self,
         *,
-        object: Object,
+        object_id: str,
+        head_sequence: int,
+        head_version_id: str | None,
         parent_version: Version | None,
         delta: VersionDelta,
         signer: VersionSigner,
     ) -> VersionBuildResult:
-        self._validate_inputs(object, parent_version, delta, signer)
+        self._validate_inputs(
+            object_id, head_sequence, head_version_id, parent_version, delta, signer
+        )
 
-        expected_sequence = object.head_sequence + 1
+        expected_sequence = head_sequence + 1
         if delta.sequence != expected_sequence:
             raise VersionDeltaMismatchError(
                 f"Delta sequence must be {expected_sequence}, got {delta.sequence}"
             )
-
-        if delta.object_id != object.object_id:
+        if delta.object_id != object_id:
             raise VersionDeltaMismatchError(
                 "Delta object_id does not match the target Object"
             )
 
-        if object.head_sequence == 0:
-            if parent_version is not None:
+        if head_sequence == 0:
+            if head_version_id is not None or parent_version is not None:
                 raise VersionHeadMismatchError(
-                    "A new Object must not have a parent Version"
+                    "A new Object must not have a head Version or parent"
                 )
             parent_version_id = None
             previous_version_hash = None
         else:
-            if parent_version is None:
+            if head_version_id is None or parent_version is None:
                 raise VersionHeadMismatchError(
                     "A parent Version is required when Object already has a Head"
                 )
-            if parent_version.object_id != object.object_id:
+            if parent_version.object_id != object_id:
                 raise VersionHeadMismatchError(
                     "Parent Version belongs to a different Object"
                 )
-            if parent_version.sequence != object.head_sequence:
+            if parent_version.sequence != head_sequence:
                 raise VersionHeadMismatchError(
-                    "Parent Version sequence does not match Object Head"
+                    "Parent Version sequence does not match logical Head"
                 )
-            if parent_version.version_id != object.head_version_id:
+            if parent_version.version_id != head_version_id:
                 raise VersionHeadMismatchError(
-                    "Parent Version ID does not match Object Head"
+                    "Parent Version ID does not match logical Head"
                 )
             parent_version_id = parent_version.version_id
             previous_version_hash = self._commitments.compute_manifest_hash(parent_version)
 
-        # SequenceDiffPlanner assigned this ID to the Delta; the Version
-        # must use exactly the same ID.
         unsigned = UnsignedVersion(
             version_id=delta.version_id,
-            object_id=object.object_id,
+            object_id=object_id,
             sequence=expected_sequence,
             parent_version_id=parent_version_id,
             delta_root=self._commitments.compute_delta_root(delta),
@@ -132,27 +133,33 @@ class VersionBuilder:
             signature=signature,
             created_at=unsigned.created_at,
         )
-
         return VersionBuildResult(version=version, delta=delta)
 
     @staticmethod
     def _validate_inputs(
-        object: Object,
+        object_id: str,
+        head_sequence: int,
+        head_version_id: str | None,
         parent_version: Version | None,
         delta: VersionDelta,
         signer: VersionSigner,
     ) -> None:
-        if not isinstance(object, Object):
-            raise TypeError("object must be an Object")
+        validate_non_empty_string(object_id, "object_id")
+        if isinstance(head_sequence, bool) or not isinstance(head_sequence, int):
+            raise TypeError("head_sequence must be an integer")
+        if head_sequence < 0:
+            raise ValueError("head_sequence must be non-negative")
+        if head_sequence == 0:
+            if head_version_id is not None:
+                raise ValueError("head_version_id must be None for an empty head")
+        else:
+            validate_non_empty_string(head_version_id, "head_version_id")
         if parent_version is not None and not isinstance(parent_version, Version):
             raise TypeError("parent_version must be a Version or None")
         if not isinstance(delta, VersionDelta):
             raise TypeError("delta must be a VersionDelta")
-        if not callable(getattr(signer, "sign", None)) or not hasattr(
-            signer, "public_key"
-        ):
+        if not callable(getattr(signer, "sign", None)) or not hasattr(signer, "public_key"):
             raise TypeError("signer must provide public_key and sign(payload)")
-
         public_key = signer.public_key
         if not isinstance(public_key, bytes) or not public_key:
             raise TypeError("signer.public_key must be non-empty bytes")

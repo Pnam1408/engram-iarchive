@@ -46,7 +46,9 @@ def test_build_first_version():
     signer = Ed25519VersionSigner.generate()
 
     result = VersionBuilder().build(
-        object=obj,
+        object_id=obj.object_id,
+        head_sequence=obj.head_sequence,
+        head_version_id=obj.head_version_id,
         parent_version=None,
         delta=delta,
         signer=signer,
@@ -89,7 +91,9 @@ def test_build_second_version_links_parent_hash():
     delta = make_delta(object_id, 2)
 
     result = VersionBuilder().build(
-        object=obj,
+        object_id=obj.object_id,
+        head_sequence=obj.head_sequence,
+        head_version_id=obj.head_version_id,
         parent_version=parent,
         delta=delta,
         signer=signer,
@@ -110,7 +114,9 @@ def test_reject_parent_missing_for_non_initial_object():
     )
     with pytest.raises(VersionHeadMismatchError):
         VersionBuilder().build(
-            object=obj,
+            object_id=obj.object_id,
+            head_sequence=obj.head_sequence,
+            head_version_id=obj.head_version_id,
             parent_version=None,
             delta=make_delta(obj.object_id, 2),
             signer=Ed25519VersionSigner.generate(),
@@ -140,7 +146,9 @@ def test_reject_parent_not_matching_object_head():
     )
     with pytest.raises(VersionHeadMismatchError):
         VersionBuilder().build(
-            object=obj,
+            object_id=obj.object_id,
+            head_sequence=obj.head_sequence,
+            head_version_id=obj.head_version_id,
             parent_version=parent,
             delta=make_delta(obj.object_id, 2),
             signer=signer,
@@ -158,7 +166,9 @@ def test_reject_delta_for_wrong_object_or_sequence(delta):
     obj = Object(object_id="object-A", created_at=1, updated_at=1)
     with pytest.raises(VersionDeltaMismatchError):
         VersionBuilder().build(
-            object=obj,
+            object_id=obj.object_id,
+            head_sequence=obj.head_sequence,
+            head_version_id=obj.head_version_id,
             parent_version=None,
             delta=delta(obj.object_id),
             signer=Ed25519VersionSigner.generate(),
@@ -171,7 +181,9 @@ def test_signature_fails_if_signed_fields_are_changed():
     version = (
         VersionBuilder()
         .build(
-            object=obj,
+            object_id=obj.object_id,
+            head_sequence=obj.head_sequence,
+            head_version_id=obj.head_version_id,
             parent_version=None,
             delta=make_delta(obj.object_id, 1),
             signer=signer,

@@ -5,7 +5,7 @@ from .delta_applier import (
     InvalidDeltaError,
 )
 from .order_key import OrderKeyService
-from .sequence_diff_planner import SequenceDiffPlanner
+from .sequence_diff_planner import SequenceDiffPlanner, SequenceDiffPlan
 from .version_builder import (
     VersionBuilder,
     VersionBuildResult,
@@ -50,6 +50,7 @@ from .object_chunk_index_rebuilder import (
 __all__ = [
     "OrderKeyService",
     "SequenceDiffPlanner",
+    "SequenceDiffPlan",
     "DeltaApplier",
     "DeltaApplyError",
     "InvalidCurrentStateError",

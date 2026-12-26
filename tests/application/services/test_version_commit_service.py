@@ -80,7 +80,9 @@ def build_result(obj, *, parent=None, created_at=20, signer=None):
         created_at=created_at,
     )
     return VersionBuilder().build(
-        object=obj,
+        object_id=obj.object_id,
+        head_sequence=obj.head_sequence,
+        head_version_id=obj.head_version_id,
         parent_version=parent,
         delta=delta,
         signer=signer,
@@ -319,7 +321,9 @@ def test_commit_atomically_updates_object_chunk_index_with_three_other_records(d
         created_at=20,
     )
     result = VersionBuilder().build(
-        object=obj,
+        object_id=obj.object_id,
+        head_sequence=obj.head_sequence,
+        head_version_id=obj.head_version_id,
         parent_version=None,
         delta=delta,
         signer=signer,
@@ -357,7 +361,9 @@ def test_commit_missing_chunk_catalog_does_not_commit_any_of_four_records(db):
         created_at=20,
     )
     result = VersionBuilder().build(
-        object=obj,
+        object_id=obj.object_id,
+        head_sequence=obj.head_sequence,
+        head_version_id=obj.head_version_id,
         parent_version=None,
         delta=delta,
         signer=Ed25519VersionSigner.generate(),

@@ -48,7 +48,7 @@ def test_identical_sequences_produce_empty_delta():
         make_ref(b, "a1"),
     )
 
-    delta = plan(current, (a, b))
+    delta = plan(current, (a, b)).delta
 
     assert delta.added_chunks == ()
     assert delta.removed_chunk_ref_ids == ()
@@ -63,7 +63,7 @@ def test_insert_chunk_between_existing_chunks():
     delta = plan(
         (ref_a, ref_b),
         (a, x, b),
-    )
+    ).delta
 
     assert len(delta.added_chunks) == 1
     assert delta.added_chunks[0].chunk_id == x
@@ -83,7 +83,7 @@ def test_remove_chunk():
     delta = plan(
         (ref_a, ref_b, ref_c),
         (a, c),
-    )
+    ).delta
 
     assert delta.added_chunks == ()
     assert delta.removed_chunk_ref_ids == (ref_b.chunk_ref_id,)
@@ -98,7 +98,7 @@ def test_replace_chunk():
     delta = plan(
         (ref_a, ref_b),
         (a, x),
-    )
+    ).delta
 
     assert len(delta.added_chunks) == 1
     assert delta.added_chunks[0].chunk_id == x
@@ -117,7 +117,7 @@ def test_duplicate_chunk_occurrences_are_preserved():
     delta = plan(
         (ref_a1, ref_b, ref_a2, ref_c),
         (a, a, b, c),
-    )
+    ).delta
 
     # Tie-breaking giữ occurrence A đầu tiên.
     assert ref_a1.chunk_ref_id not in delta.removed_chunk_ref_ids
@@ -138,7 +138,7 @@ def test_empty_new_sequence_removes_all_refs():
     delta = plan(
         (ref_a, ref_b),
         (),
-    )
+    ).delta
 
     assert delta.added_chunks == ()
     assert delta.removed_chunk_ref_ids == (
@@ -150,7 +150,7 @@ def test_empty_new_sequence_removes_all_refs():
 def test_empty_old_sequence_adds_all_chunks():
     a, b = uid(), uid()
 
-    delta = plan((), (a, b))
+    delta = plan((), (a, b)).delta
 
     assert len(delta.added_chunks) == 2
     assert delta.removed_chunk_ref_ids == ()
@@ -212,7 +212,7 @@ def test_lcs_tie_break_prefers_earlier_old_occurrence():
     delta = plan(
         (ref_a, ref_b),
         (b, a),
-    )
+    ).delta
 
     assert delta.removed_chunk_ref_ids == (ref_b.chunk_ref_id,)
 

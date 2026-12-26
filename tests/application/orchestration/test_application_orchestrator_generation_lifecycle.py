@@ -18,7 +18,8 @@ from engram.application.ports import EncryptedChunkSubmission
 from engram.application.services.encrypted_chunk_ingestion import (
     EncryptedChunkIngestionResult,
 )
-from engram.metadata.logical.models import VersionDelta
+from engram.metadata.logical.models import VersionDelta, ChunkRef
+from engram.metadata.logical.services import OrderKeyService
 from engram.metadata.physical.models import GenerationStatus
 from engram.processing.artifacts import EncryptedChunk
 
@@ -115,11 +116,21 @@ def make_orchestrator(
 
 def make_submission(*, with_chunk: bool) -> EncryptedChunkSubmission:
     version_id = str(uuid4())
+    chunk_id = str(uuid4())
+    add_chunks = ()
+    if with_chunk:
+        add_chunks = (
+            ChunkRef(
+                chunk_ref_id=str(uuid4()),
+                chunk_id=chunk_id,
+                order_key=OrderKeyService().generate_between(None, None),
+            ),
+        )
     delta = VersionDelta(
         object_id="object-a",
         version_id=version_id,
         sequence=1,
-        added_chunks=(),
+        added_chunks=add_chunks,
         removed_chunk_ref_ids=(),
         created_at=1,
     )
@@ -133,7 +144,7 @@ def make_submission(*, with_chunk: bool) -> EncryptedChunkSubmission:
         chunks = (
             EncryptedChunk(
                 object_id="object-a",
-                chunk_id="chunk-a",
+                chunk_id=chunk_id,
                 algorithm="AES-256-GCM",
                 key_id="key-a",
                 nonce=b"n" * 12,
